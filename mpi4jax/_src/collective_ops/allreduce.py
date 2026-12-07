@@ -45,21 +45,17 @@ mpi_allreduce_impl = default_primitive_impl(mpi_allreduce_p)
     comm=(type(None), _MPI.Intracomm, HashableMPIType),
 )
 def allreduce(x, op, *, comm=None, token=NOTSET, sum_cotangents=False):
-    """Perform an allreduce operation.
+    """Reduce across ranks and return the result on each rank.
 
-    .. note::
-
-       This primitive can be differentiated via :func:`jax.grad` and related functions
-       for ``MPI.SUM``, ``MPI.PROD``, ``MPI.MIN``, and ``MPI.MAX``.
+    AD supports ``MPI.SUM``, ``MPI.PROD``, ``MPI.MIN``, and ``MPI.MAX``.
 
     Arguments:
         x: Array or scalar input.
         op (mpi4py.MPI.Op): The reduction operator (e.g :obj:`mpi4py.MPI.SUM`).
         comm (mpi4py.MPI.Comm): The MPI communicator to use (defaults to
             a clone of :obj:`COMM_WORLD`).
-        sum_cotangents (bool): For ``MPI.SUM``, sum the output cotangents over
-            ranks in reverse mode. The default preserves the local
-            cotangent on each rank.
+        sum_cotangents (bool): Sum reverse-mode cotangents across ranks for
+            ``MPI.SUM``. The default passes through each rank's cotangent.
 
     Returns:
         DeviceArray: Result of the allreduce operation.
@@ -73,16 +69,16 @@ def allreduce(x, op, *, comm=None, token=NOTSET, sum_cotangents=False):
     op = wrap_as_hashable(op)
     comm = wrap_as_hashable(comm)
     return mpi_allreduce_p.bind(
-        x, op=op, comm=comm, transpose=False, sum_cotangents=sum_cotangents
+        x, op=op, comm=comm, passthrough=False, sum_cotangents=sum_cotangents
     )
 
 
-def _mpi_allreduce_xla_encode(ctx, x, op, comm, transpose, sum_cotangents):
+def _mpi_allreduce_xla_encode(ctx, x, op, comm, passthrough, sum_cotangents):
     """Common lowering for all platforms using jax.ffi.ffi_lowering."""
     op = unpack_hashable(op)
     comm = unpack_hashable(comm)
 
-    if transpose:
+    if passthrough:
         assert op == _MPI.SUM
         return [x]
 
@@ -127,38 +123,31 @@ mpi_allreduce_xla_encode_xpu = translation_rule_xpu(_mpi_allreduce_xla_encode)
 
 
 # This function evaluates only the shapes during AST construction
-def mpi_allreduce_abstract_eval(xs, op, comm, transpose, sum_cotangents):
-    if not transpose:
-        return ShapedArray(xs.shape, xs.dtype), {ordered_effect}
-    else:
-        # The transposition of an allreduce is just the identity, so it can be reordered
-        # and does not come with an ordered effect.
-        return ShapedArray(xs.shape, xs.dtype), {}
+def mpi_allreduce_abstract_eval(xs, op, comm, passthrough, sum_cotangents):
+    # The legacy local cotangent path has no MPI effect.
+    effects = set() if passthrough else {ordered_effect}
+    return ShapedArray(xs.shape, xs.dtype), effects
 
 
-def mpi_allreduce_batch_eval(in_args, batch_axes, op, comm, transpose, sum_cotangents):
-    (ax, *_) = batch_axes
-    res = mpi_allreduce_p.bind(
-        *in_args, op=op, comm=comm, transpose=transpose, sum_cotangents=sum_cotangents
-    )
-    return res, ax
+def mpi_allreduce_batch_eval(in_args, batch_axes, **params):
+    (axis,) = batch_axes
+    return mpi_allreduce_p.bind(*in_args, **params), axis
 
 
-def mpi_allreduce_value_and_jvp(in_args, tan_args, op, comm, transpose, sum_cotangents):
+def mpi_allreduce_value_and_jvp(in_args, tan_args, *, op, comm, **params):
     (x,) = in_args
-    (x_tan, *_) = tan_args
+    (dx,) = tan_args
 
+    val = mpi_allreduce_p.bind(x, op=op, comm=comm, **params)
     op_value = unpack_hashable(op)
-    params = dict(op=op, comm=comm, transpose=transpose, sum_cotangents=sum_cotangents)
-    val = mpi_allreduce_p.bind(x, **params)
     if op_value == _MPI.SUM:
-        jvp = mpi_allreduce_p.bind(ad.instantiate_zeros(x_tan), **params)
+        jvp = mpi_allreduce_p.bind(ad.instantiate_zeros(dx), op=op, comm=comm, **params)
     else:
-        jvp = nonlinear_reduction_tangent(op_value, x, x_tan, comm)
+        jvp = nonlinear_reduction_tangent(op_value, x, dx, comm)
     return val, jvp
 
 
-def mpi_allreduce_transpose_rule(x_tan, *x_args, op, comm, transpose, sum_cotangents):
+def mpi_allreduce_transpose_rule(x_tan, *x_args, op, comm, passthrough, sum_cotangents):
     if unpack_hashable(op) != _MPI.SUM:
         raise NotImplementedError("Only MPI.SUM is a linear allreduce")
 
@@ -166,7 +155,7 @@ def mpi_allreduce_transpose_rule(x_tan, *x_args, op, comm, transpose, sum_cotang
         ad.instantiate_zeros(x_tan),
         op=op,
         comm=comm,
-        transpose=not transpose and not sum_cotangents,
+        passthrough=not passthrough and not sum_cotangents,
         sum_cotangents=sum_cotangents,
     )
     return (res,)

@@ -32,7 +32,7 @@ from mpi4jax._src.decorators import (
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
 
-from ._ad import aval, zeros, register_elementwise_batcher
+from ._ad import aval, zeros, register_leading_axis_batcher
 
 
 # The Jax primitive
@@ -188,4 +188,4 @@ def _transpose(ct, x, *, source, tag, comm, status):
 ad.primitive_jvps[mpi_recv_p] = _jvp
 ad.primitive_transposes[mpi_recv_p] = _transpose
 
-register_elementwise_batcher(mpi_recv_p)
+register_leading_axis_batcher(mpi_recv_p)

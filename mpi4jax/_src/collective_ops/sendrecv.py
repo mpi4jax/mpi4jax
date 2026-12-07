@@ -226,7 +226,7 @@ def mpi_sendrecv_batch_eval(
     return result, 0
 
 
-def _ad_recvtag(source, sendtag, recvtag):
+def _fixed_receive_tag(source, sendtag, recvtag):
     if source == _MPI.PROC_NULL:
         return 0
     if source == _MPI.ANY_SOURCE:
@@ -247,7 +247,7 @@ def mpi_sendrecv_value_and_jvp(
         source=source,
         dest=dest,
         sendtag=sendtag,
-        recvtag=_ad_recvtag(source, sendtag, recvtag),
+        recvtag=_fixed_receive_tag(source, sendtag, recvtag),
         comm=comm,
     )
     val = mpi_sendrecv_p.bind(sendbuf, recvbuf, status=status, **params)
@@ -265,7 +265,7 @@ def mpi_sendrecv_value_and_jvp(
 def mpi_sendrecv_transpose_rule(
     ct, sendbuf, recvbuf, *, source, dest, sendtag, recvtag, comm, status
 ):
-    recvtag = _ad_recvtag(source, sendtag, recvtag)
+    recvtag = _fixed_receive_tag(source, sendtag, recvtag)
     incoming = mpi_sendrecv_p.bind(
         buffer_tangent(recvbuf, ct),
         zeros(sendbuf),

@@ -5,9 +5,11 @@ import jax.numpy as jnp
 from jax.interpreters import ad, batching
 from mpi4py import MPI
 
+from ..utils import unpack_hashable
+
 
 def register_linear(primitive, transpose):
-    """Keep the transpose communication even for a symbolic zero cotangent."""
+    """Apply the same linear primitive to primals and tangents."""
 
     def jvp(primals, tangents, **params):
         return (
@@ -29,7 +31,7 @@ def zeros(value):
 
 
 def buffer_tangent(x, tangent):
-    # MPI still needs a buffer of the original dtype for a discrete message.
+    # Discrete MPI buffers keep their original dtype during AD.
     return ad.instantiate_zeros(tangent) if is_inexact(x) else zeros(x)
 
 
@@ -37,10 +39,8 @@ def is_inexact(x):
     return jnp.issubdtype(aval(x).dtype, jnp.inexact)
 
 
-def nonlinear_reduction_tangent(
-    op, x, tangent, comm, *, prefix=None, rank=None, root=None
-):
-    """Differentiate the same reduction over the participating ranks' values."""
+def nonlinear_reduction_tangent(op, x, tangent, comm, *, prefix=None, root=None):
+    """Differentiate a reduction over gathered rank values."""
     from .allgather import allgather
 
     if op == MPI.PROD:
@@ -58,7 +58,8 @@ def nonlinear_reduction_tangent(
         reduced = reduction(values[:prefix], axis=0)
         if root is None:
             return reduced
-        # Both branches participate in AD even on ranks with a local result.
+        # Non-root ranks must still trace the reduction tangent.
+        rank = unpack_hashable(comm).Get_rank()
         return jnp.where(rank == root, reduced, values[rank])
 
     values = allgather(x, comm=comm)
@@ -66,7 +67,7 @@ def nonlinear_reduction_tangent(
     return jax.jvp(local_result, (values,), (tangents,))[1]
 
 
-def register_elementwise_batcher(primitive):
+def register_leading_axis_batcher(primitive):
     def batch(args, axes, **params):
         (x,) = args
         (axis,) = axes
