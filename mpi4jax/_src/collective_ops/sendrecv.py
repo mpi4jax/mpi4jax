@@ -1,7 +1,7 @@
 import numpy as _np
 from mpi4py import MPI as _MPI
 
-from jax import typeof
+import jax.numpy as jnp
 from jax.ffi import ffi_lowering
 from jax.interpreters import ad, batching
 from jax.core import ShapedArray
@@ -33,6 +33,8 @@ from mpi4jax._src.decorators import (
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
 
+from ._ad import aval, buffer_tangent, is_inexact, zeros
+
 # The Jax primitive
 mpi_sendrecv_p = Primitive("sendrecv_mpi")  # Create the primitive
 mpi_sendrecv_impl = default_primitive_impl(mpi_sendrecv_p)
@@ -43,7 +45,7 @@ mpi_sendrecv_impl = default_primitive_impl(mpi_sendrecv_p)
     source=_np.integer,
     dest=_np.integer,
     sendtag=_np.integer,
-    recvtag=_np.integer,
+    recvtag=(type(None), _np.integer),
     comm=(type(None), _MPI.Intracomm, HashableMPIType),
     status=(type(None), _MPI.Status, HashableMPIType),
 )
@@ -54,32 +56,26 @@ def sendrecv(
     dest,
     *,
     sendtag=0,
-    recvtag=_MPI.ANY_TAG,
+    recvtag=None,
     comm=None,
     status=None,
     token=NOTSET,
 ):
-    """Perform a sendrecv operation.
-
-    .. warning::
-
-        Unlike mpi4py's sendrecv, this returns a *new* array with the received data.
+    """Send and receive in one MPI operation.
 
     Arguments:
-        sendbuf: Array or scalar input to send.
-        recvbuf: Array or scalar input with the correct shape and dtype. This can
-           contain arbitrary data and will not be overwritten.
-        source (int): Rank of the source MPI process.
-        dest (int): Rank of the destination MPI process.
-        sendtag (int): Tag of this message for sending.
-        recvtag (int): Tag of this message for receiving.
-        comm (mpi4py.MPI.Comm): The MPI communicator to use (defaults to
-            a clone of :obj:`COMM_WORLD`).
-        status (mpi4py.MPI.Status): Status object, can be used for introspection.
+        sendbuf: Array or scalar to send.
+        recvbuf: Array or scalar that specifies the receive shape and dtype.
+        source (int): Source rank.
+        dest (int): Destination rank.
+        sendtag (int): Send tag.
+        recvtag (int, optional): Receive tag. The default matches any tag
+            in an ordinary call and uses tag 0 under AD with the default send tag.
+        comm (mpi4py.MPI.Comm): Communicator. Defaults to a clone of :obj:`COMM_WORLD`.
+        status (mpi4py.MPI.Status): Status object for the received message.
 
     Returns:
-        DeviceArray: Received data.
-
+        DeviceArray: New array with the received data, or zeros for ``MPI.PROC_NULL``.
     """
     raise_if_token_is_set(token)
 
@@ -91,7 +87,7 @@ def sendrecv(
     if status is not None:
         status = wrap_as_hashable(status)
 
-    return mpi_sendrecv_p.bind(
+    received = mpi_sendrecv_p.bind(
         sendbuf,
         recvbuf,
         source=source,
@@ -100,8 +96,8 @@ def sendrecv(
         recvtag=recvtag,
         comm=comm,
         status=status,
-        _must_transpose=False,
     )
+    return zeros(recvbuf) if source == _MPI.PROC_NULL else received
 
 
 def _mpi_sendrecv_xla_encode(
@@ -114,17 +110,9 @@ def _mpi_sendrecv_xla_encode(
     recvtag,
     comm,
     status,
-    _must_transpose=False,
 ):
     """Common lowering for all platforms using jax.ffi.ffi_lowering."""
     from mpi4jax._src.xla_bridge import MPI_STATUS_IGNORE_ADDR
-
-    if _must_transpose:
-        raise RuntimeError(
-            "sendrecv cannot be used with forward-mode (vjp) autodiff, because "
-            "the gradient might be located on a different mpi rank than the "
-            "desired one. Use reverse-mode (jvp) differentiation instead."
-        )
 
     comm = unpack_hashable(comm)
     status = unpack_hashable(status)
@@ -170,7 +158,7 @@ def _mpi_sendrecv_xla_encode(
         sendtype=send_dtype_handle,
         recvcount=recv_nitems,
         source=_np.int64(source),
-        recvtag=_np.int64(recvtag),
+        recvtag=_np.int64(_MPI.ANY_TAG if recvtag is None else recvtag),
         recvtype=recv_dtype_handle,
         comm=comm_handle,
         status=status_ptr,
@@ -199,7 +187,6 @@ def mpi_sendrecv_abstract_eval(
     recvtag,
     comm,
     status,
-    _must_transpose=False,
 ):
     return ShapedArray(recvbuf.shape, recvbuf.dtype), {ordered_effect}
 
@@ -213,84 +200,87 @@ def mpi_sendrecv_batch_eval(
     recvtag,
     comm,
     status,
-    _must_transpose=False,
 ):
     sendbuf, recvbuf = in_args
 
-    assert batch_axes[0] == batch_axes[1]
-    ax = batch_axes[0]
+    send_axis, recv_axis = batch_axes
+    size = recvbuf.shape[recv_axis] if send_axis is None else sendbuf.shape[send_axis]
 
-    res = mpi_sendrecv_p.bind(
-        sendbuf,
-        recvbuf,
+    def leading_axis(x, axis):
+        return (
+            jnp.broadcast_to(x, (size, *x.shape))
+            if axis is None
+            else jnp.moveaxis(x, axis, 0)
+        )
+
+    result = mpi_sendrecv_p.bind(
+        leading_axis(sendbuf, send_axis),
+        leading_axis(recvbuf, recv_axis),
         source=source,
         dest=dest,
         sendtag=sendtag,
         recvtag=recvtag,
         comm=comm,
         status=status,
-        _must_transpose=_must_transpose,
     )
-    return res, ax
+    return result, 0
+
+
+def _ad_recvtag(source, sendtag, recvtag):
+    if source == _MPI.PROC_NULL:
+        return 0
+    if source == _MPI.ANY_SOURCE:
+        raise NotImplementedError("sendrecv AD needs a fixed source rank")
+    if recvtag is None and sendtag == 0:
+        return 0
+    if recvtag is None or recvtag == _MPI.ANY_TAG:
+        raise NotImplementedError("sendrecv AD needs a fixed receive tag")
+    return recvtag
 
 
 def mpi_sendrecv_value_and_jvp(
-    in_args,
-    tan_args,
-    source,
-    dest,
-    sendtag,
-    recvtag,
-    comm,
-    status,
-    _must_transpose=False,
+    in_args, tan_args, *, source, dest, sendtag, recvtag, comm, status
 ):
     sendbuf, recvbuf = in_args
     send_tan, recv_tan = tan_args
-
-    val = mpi_sendrecv_p.bind(
-        sendbuf,
-        recvbuf,
+    params = dict(
         source=source,
         dest=dest,
         sendtag=sendtag,
-        recvtag=recvtag,
+        recvtag=_ad_recvtag(source, sendtag, recvtag),
         comm=comm,
-        status=status,
-        _must_transpose=_must_transpose,
     )
-
-    jvp = mpi_sendrecv_p.bind(
-        send_tan,
-        recv_tan,
-        source=source,
-        dest=dest,
-        sendtag=sendtag,
-        recvtag=recvtag,
-        comm=comm,
-        status=status,
-        _must_transpose=not _must_transpose,
+    val = mpi_sendrecv_p.bind(sendbuf, recvbuf, status=status, **params)
+    tangent = mpi_sendrecv_p.bind(
+        buffer_tangent(sendbuf, send_tan),
+        buffer_tangent(recvbuf, recv_tan),
+        status=None,
+        **params,
     )
-
-    return val, jvp
+    if not is_inexact(recvbuf):
+        tangent = ad.Zero(aval(recvbuf).to_tangent_aval())
+    return val, tangent
 
 
 def mpi_sendrecv_transpose_rule(
-    out_tan, *x_args, source, dest, sendtag, recvtag, comm, status, _must_transpose
+    ct, sendbuf, recvbuf, *, source, dest, sendtag, recvtag, comm, status
 ):
-    # swap the sender and receiver
-    res = mpi_sendrecv_p.bind(
-        out_tan,
-        out_tan,
+    recvtag = _ad_recvtag(source, sendtag, recvtag)
+    incoming = mpi_sendrecv_p.bind(
+        buffer_tangent(recvbuf, ct),
+        zeros(sendbuf),
         source=dest,
         dest=source,
-        sendtag=sendtag,
-        recvtag=recvtag,
+        sendtag=recvtag,
+        recvtag=sendtag,
         comm=comm,
-        status=status,
-        _must_transpose=not _must_transpose,
+        status=None,
     )
-    return (res, ad.Zero(typeof(res)))
+    if not is_inexact(sendbuf):
+        incoming = ad.Zero(aval(sendbuf).to_tangent_aval())
+    elif dest == _MPI.PROC_NULL:
+        incoming = zeros(sendbuf)
+    return incoming, ad.Zero(aval(recvbuf).to_tangent_aval())
 
 
 mpi_sendrecv_p.def_impl(mpi_sendrecv_impl)

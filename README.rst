@@ -13,7 +13,7 @@ The JAX framework `has great performance for scientific computing workloads <htt
 
 With ``mpi4jax``, you can scale your JAX-based simulations to *entire CPU and GPU clusters* (without ever leaving ``jax.jit``).
 
-In the spirit of differentiable programming, ``mpi4jax`` also supports differentiating through some MPI operations.
+The MPI primitives support forward- and reverse-mode automatic differentiation. See the `AD guide <https://mpi4jax.readthedocs.io/en/latest/usage.html#automatic-differentiation>`_ for supported reduction operators and point-to-point routing requirements.
 
 
 Installation

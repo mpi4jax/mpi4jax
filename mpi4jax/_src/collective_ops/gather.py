@@ -1,7 +1,9 @@
 import numpy as _np
+import jax.numpy as jnp
 from mpi4py import MPI as _MPI
 
 from jax.ffi import ffi_lowering
+from jax.interpreters import ad, batching
 from jax.core import ShapedArray
 
 from mpi4jax._src.utils import (
@@ -29,6 +31,8 @@ from mpi4jax._src.decorators import (
 )
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
+
+from ._ad import register_linear
 
 
 # The Jax primitive
@@ -74,19 +78,9 @@ def gather(
     if comm is None:
         comm = get_default_comm()
 
-    rank = comm.Get_rank()
     comm = wrap_as_hashable(comm)
 
-    res = mpi_gather_p.bind(
-        x,
-        root=root,
-        comm=comm,
-    )
-
-    if rank != root:
-        return x
-
-    return res
+    return mpi_gather_p.bind(x, root=root, comm=comm)
 
 
 def _mpi_gather_xla_encode(ctx, x, root, comm):
@@ -102,9 +96,13 @@ def _mpi_gather_xla_encode(ctx, x, root, comm):
     token = get_token_effect(ctx, ordered_effect)
     operands = (x, token)
 
+    returns_mpi_output = comm.Get_rank() == root
+    result_aval = (
+        ctx.avals_out[0] if returns_mpi_output else ShapedArray((0,), x_nptype)
+    )
     ctx_with_token = ctx.replace(
         avals_in=(*ctx.avals_in, abstract_token),
-        avals_out=(*ctx.avals_out, abstract_token),
+        avals_out=(result_aval, abstract_token),
     )
 
     lowering_rule = ffi_lowering(
@@ -127,7 +125,7 @@ def _mpi_gather_xla_encode(ctx, x, root, comm):
     token = results.pop(-1)
     set_token_effect(ctx, ordered_effect, token)
 
-    return results
+    return results if returns_mpi_output else [x]
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
@@ -142,10 +140,7 @@ def mpi_gather_abstract_eval(x, root, comm):
     rank = comm.Get_rank()
     size = comm.Get_size()
 
-    if rank == root:
-        out_shape = (size, *x.shape)
-    else:
-        out_shape = (0,)
+    out_shape = (size, *x.shape) if rank == root else x.shape
 
     return ShapedArray(out_shape, x.dtype), {ordered_effect}
 
@@ -157,3 +152,25 @@ mpi_gather_p.def_effectful_abstract_eval(mpi_gather_abstract_eval)
 register_lowering(mpi_gather_p, mpi_gather_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_gather_p, mpi_gather_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_gather_p, mpi_gather_xla_encode_xpu, platform="xpu")
+
+
+def _transpose(ct, x, *, root, comm):
+    from .scatter import mpi_scatter_p
+
+    ct = ad.instantiate_zeros(ct)
+    is_root = unpack_hashable(comm).Get_rank() == root
+    scattered = mpi_scatter_p.bind(ct, root=root, comm=comm)
+    return (scattered if is_root else scattered + ct,)
+
+
+register_linear(mpi_gather_p, _transpose)
+
+
+def _batch(args, axes, *, root, comm):
+    (x,) = args
+    (axis,) = axes
+    out_axis = int(unpack_hashable(comm).Get_rank() == root)
+    return mpi_gather_p.bind(jnp.moveaxis(x, axis, 0), root=root, comm=comm), out_axis
+
+
+batching.primitive_batchers[mpi_gather_p] = _batch
