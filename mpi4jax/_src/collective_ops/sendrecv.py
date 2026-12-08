@@ -69,8 +69,9 @@ def sendrecv(
         source (int): Source rank.
         dest (int): Destination rank.
         sendtag (int): Send tag.
-        recvtag (int, optional): Receive tag. The default matches any tag
-            in an ordinary call and uses tag 0 under AD with the default send tag.
+        recvtag (int, optional): Receive tag. Omit it for wildcard matching
+            outside AD. Under AD, omitting both tags uses tag 0. Supply a
+            fixed receive tag when using a nonzero send tag.
         comm (mpi4py.MPI.Comm): Communicator. Defaults to a clone of :obj:`COMM_WORLD`.
         status (mpi4py.MPI.Status): Status object for the received message.
 
@@ -231,6 +232,8 @@ def _fixed_receive_tag(source, sendtag, recvtag):
         return 0
     if source == _MPI.ANY_SOURCE:
         raise NotImplementedError("sendrecv AD needs a fixed source rank")
+    # None distinguishes an omitted tag from an explicit wildcard. The
+    # transpose needs a fixed tag to route the cotangent back to the sender.
     if recvtag is None and sendtag == 0:
         return 0
     if recvtag is None or recvtag == _MPI.ANY_TAG:

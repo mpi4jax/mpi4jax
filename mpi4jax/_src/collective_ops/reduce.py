@@ -153,8 +153,12 @@ def _jvp(primals, tangents, *, op, root, comm):
 def _transpose(ct, x, *, op, root, comm):
     from .bcast import bcast
 
+    # Nonlinear reductions are transposed through their linearized JVP.
     if unpack_hashable(op) != _MPI.SUM:
-        raise NotImplementedError("Only MPI.SUM is a linear reduction")
+        raise NotImplementedError(
+            "jax.linear_transpose requires reduce with MPI.SUM. "
+            "Use jax.vjp for MPI.PROD, MPI.MIN, or MPI.MAX."
+        )
 
     ct = ad.instantiate_zeros(ct)
     shared = bcast(ct, root, comm=comm)
