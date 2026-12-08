@@ -29,6 +29,8 @@ from mpi4jax._src.decorators import (
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
 
+from ._ad import register_linear, zeros, register_leading_axis_batcher
+
 
 # The Jax primitive
 mpi_send_p = Primitive("send_mpi")  # Create the primitive
@@ -127,3 +129,17 @@ mpi_send_p.def_effectful_abstract_eval(mpi_send_abstract_eval)
 register_lowering(mpi_send_p, mpi_send_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_send_p, mpi_send_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_send_p, mpi_send_xla_encode_xpu, platform="xpu")
+
+
+def _transpose(ct, x, *, dest, tag, comm):
+    from .recv import mpi_recv_p
+
+    template = zeros(x)
+    if dest == _MPI.PROC_NULL:
+        return (template,)
+    return (mpi_recv_p.bind(template, source=dest, tag=tag, comm=comm, status=None),)
+
+
+register_linear(mpi_send_p, _transpose)
+
+register_leading_axis_batcher(mpi_send_p)

@@ -1,7 +1,9 @@
 import numpy as _np
+import jax.numpy as jnp
 from mpi4py import MPI as _MPI
 
 from jax.ffi import ffi_lowering
+from jax.interpreters import ad, batching
 from jax.core import ShapedArray
 
 from mpi4jax._src.utils import (
@@ -29,6 +31,8 @@ from mpi4jax._src.decorators import (
 )
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
+
+from ._ad import register_linear
 
 
 # The Jax primitive
@@ -134,3 +138,26 @@ mpi_allgather_p.def_effectful_abstract_eval(mpi_allgather_abstract_eval)
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_xpu, platform="xpu")
+
+
+def _transpose(ct, x, *, comm):
+    from .allreduce import allreduce
+
+    rank = unpack_hashable(comm).Get_rank()
+    return (
+        allreduce(ad.instantiate_zeros(ct), _MPI.SUM, comm=comm, sum_cotangents=True)[
+            rank
+        ],
+    )
+
+
+register_linear(mpi_allgather_p, _transpose)
+
+
+def _batch(args, axes, *, comm):
+    (x,) = args
+    (axis,) = axes
+    return mpi_allgather_p.bind(jnp.moveaxis(x, axis, 0), comm=comm), 1
+
+
+batching.primitive_batchers[mpi_allgather_p] = _batch

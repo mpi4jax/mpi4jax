@@ -85,6 +85,7 @@ def register_effect(EffectType, ordered=False):
         ordered_effects,
         control_flow_allowed_effects,
         custom_derivatives_allowed_effects,
+        partial_eval_kept_effects,
     )
 
     effect = EffectType()
@@ -97,6 +98,8 @@ def register_effect(EffectType, ordered=False):
     # Effects must be added to the allow_effects list in order to work within
     # custom_vjp. See google/jax#11916
     custom_derivatives_allowed_effects.add_type(EffectType)
+    # Keep MPI calls when a peer may depend on an unused local result.
+    partial_eval_kept_effects.add_type(EffectType)
     return effect
 
 

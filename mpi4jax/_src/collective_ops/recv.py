@@ -2,6 +2,7 @@ import numpy as _np
 from mpi4py import MPI as _MPI
 
 from jax.ffi import ffi_lowering
+from jax.interpreters import ad
 from jax.core import ShapedArray
 
 from mpi4jax._src.utils import (
@@ -30,6 +31,8 @@ from mpi4jax._src.decorators import (
 )
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
+
+from ._ad import aval, zeros, register_leading_axis_batcher
 
 
 # The Jax primitive
@@ -69,7 +72,7 @@ def recv(
         status (mpi4py.MPI.Status): Status object, can be used for introspection.
 
     Returns:
-        DeviceArray: Received data.
+        DeviceArray: Received data, or zeros if ``source`` is ``MPI.PROC_NULL``.
     """
     raise_if_token_is_set(token)
 
@@ -81,7 +84,8 @@ def recv(
     if status is not None:
         status = wrap_as_hashable(status)
 
-    return mpi_recv_p.bind(x, source=source, tag=tag, comm=comm, status=status)
+    received = mpi_recv_p.bind(x, source=source, tag=tag, comm=comm, status=status)
+    return zeros(x) if source == _MPI.PROC_NULL else received
 
 
 def _mpi_recv_xla_encode(ctx, x, source, tag, comm, status):
@@ -152,3 +156,36 @@ mpi_recv_p.def_effectful_abstract_eval(mpi_recv_abstract_eval)
 register_lowering(mpi_recv_p, mpi_recv_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_recv_p, mpi_recv_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_recv_p, mpi_recv_xla_encode_xpu, platform="xpu")
+
+
+def _check_route(source, tag):
+    if source == _MPI.ANY_SOURCE or (source != _MPI.PROC_NULL and tag == _MPI.ANY_TAG):
+        raise NotImplementedError("recv AD needs a fixed source rank and tag")
+
+
+def _jvp(primals, tangents, *, source, tag, comm, status):
+    _check_route(source, tag)
+    (x,) = primals
+    (dx,) = tangents
+    result = mpi_recv_p.bind(x, source=source, tag=tag, comm=comm, status=status)
+    if source == _MPI.PROC_NULL:
+        return result, zeros(x)
+    tangent = mpi_recv_p.bind(
+        ad.instantiate_zeros(dx), source=source, tag=tag, comm=comm, status=None
+    )
+    return result, tangent
+
+
+def _transpose(ct, x, *, source, tag, comm, status):
+    from .send import mpi_send_p
+
+    _check_route(source, tag)
+    if source != _MPI.PROC_NULL:
+        mpi_send_p.bind(ad.instantiate_zeros(ct), dest=source, tag=tag, comm=comm)
+    return (ad.Zero(aval(x).to_tangent_aval()),)
+
+
+ad.primitive_jvps[mpi_recv_p] = _jvp
+ad.primitive_transposes[mpi_recv_p] = _transpose
+
+register_leading_axis_batcher(mpi_recv_p)

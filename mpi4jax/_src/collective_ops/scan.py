@@ -2,6 +2,7 @@ import numpy as _np
 from mpi4py import MPI as _MPI
 
 from jax.ffi import ffi_lowering
+from jax.interpreters import ad
 from jax.core import ShapedArray
 
 from mpi4jax._src.utils import (
@@ -29,6 +30,8 @@ from mpi4jax._src.decorators import (
 )
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
+
+from ._ad import nonlinear_reduction_tangent, register_leading_axis_batcher
 
 
 # The Jax primitive
@@ -121,3 +124,32 @@ mpi_scan_p.def_effectful_abstract_eval(mpi_scan_abstract_eval)
 register_lowering(mpi_scan_p, mpi_scan_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_scan_p, mpi_scan_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_scan_p, mpi_scan_xla_encode_xpu, platform="xpu")
+
+
+def _jvp(primals, tangents, *, op, comm):
+    (x,) = primals
+    (dx,) = tangents
+    result = mpi_scan_p.bind(x, op=op, comm=comm)
+    op_value = unpack_hashable(op)
+    if op_value == _MPI.SUM:
+        tangent = mpi_scan_p.bind(ad.instantiate_zeros(dx), op=op, comm=comm)
+    else:
+        rank = unpack_hashable(comm).Get_rank()
+        tangent = nonlinear_reduction_tangent(op_value, x, dx, comm, prefix=rank + 1)
+    return result, tangent
+
+
+def _transpose(ct, x, *, op, comm):
+    from .allgather import allgather
+
+    if unpack_hashable(op) != _MPI.SUM:
+        raise NotImplementedError("Only MPI.SUM is a linear scan")
+
+    rank = unpack_hashable(comm).Get_rank()
+    return (allgather(ad.instantiate_zeros(ct), comm=comm)[rank:].sum(axis=0),)
+
+
+ad.primitive_jvps[mpi_scan_p] = _jvp
+ad.primitive_transposes[mpi_scan_p] = _transpose
+
+register_leading_axis_batcher(mpi_scan_p)

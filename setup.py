@@ -35,7 +35,7 @@ else:
 ##############
 # Requirements
 
-JAX_MINIMUM_VERSION = "0.6.0"
+JAX_MINIMUM_VERSION = "0.6.2"
 
 BASE_DEPENDENCIES = ["mpi4py>=3.0.1", "numpy", f"jax>={JAX_MINIMUM_VERSION}"]
 
