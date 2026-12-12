@@ -1,11 +1,13 @@
 import os
 import warnings
 import functools
+from threading import Lock
 
 from mpi4py import MPI
 
 # global variables to keep track of state
 _cuda_mpi_setup_done = False
+_cuda_mpi_setup_lock = Lock()
 _sycl_mpi_setup_done = False
 
 
@@ -57,17 +59,28 @@ def _mpi_supports_cuda():
 def setup_cuda_mpi():
     global _cuda_mpi_setup_done
 
-    if _cuda_mpi_setup_done:
-        return
+    with _cuda_mpi_setup_lock:
+        if _cuda_mpi_setup_done:
+            return
 
-    cuda_copy_behavior = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
+        cuda_copy_behavior = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
 
-    if _is_truthy(cuda_copy_behavior):
-        has_cuda_mpi = True
-    elif _is_falsy(cuda_copy_behavior):
-        has_cuda_mpi = False
-    else:
-        has_cuda_mpi = _mpi_supports_cuda()
+        if _is_truthy(cuda_copy_behavior):
+            has_cuda_mpi = True
+        elif _is_falsy(cuda_copy_behavior):
+            has_cuda_mpi = False
+        else:
+            has_cuda_mpi = _mpi_supports_cuda()
+
+        from .xla_bridge import mpi_xla_bridge_cuda
+
+        if hasattr(mpi_xla_bridge_cuda, "load_cuda_symbols"):
+            from .cuda_runtime import load_cudart
+
+            mpi_xla_bridge_cuda.load_cuda_symbols(load_cudart()._handle)
+
+        mpi_xla_bridge_cuda.set_copy_to_host(not has_cuda_mpi)
+        _cuda_mpi_setup_done = True
 
     if (
         has_cuda_mpi
@@ -80,16 +93,6 @@ def setup_cuda_mpi():
             "before launching MPI.",
             stacklevel=2,
         )
-
-    from .xla_bridge import mpi_xla_bridge_cuda
-
-    if hasattr(mpi_xla_bridge_cuda, "load_cuda_symbols"):
-        from .cuda_runtime import load_cudart
-
-        mpi_xla_bridge_cuda.load_cuda_symbols(load_cudart()._handle)
-
-    mpi_xla_bridge_cuda.set_copy_to_host(not has_cuda_mpi)
-    _cuda_mpi_setup_done = True
 
 
 def setup_sycl_mpi():
