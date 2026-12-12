@@ -107,7 +107,7 @@ class custom_build(build):
 class custom_build_ext(build_ext):
     def build_extensions(self):
         if get_mpi_abi_includes():
-            # Both variants compile the same sources with different MPI headers.
+            # Each ABI needs its own object files.
             build_temp = self.build_temp
             try:
                 for ext in self.extensions:
@@ -274,32 +274,24 @@ def find_files(bases, pattern):
     return result
 
 
-def get_cuda_info():
+def get_cuda_info(*, link_runtime=True):
     cuda_info = {"compile": [], "libdirs": [], "libs": [], "rpaths": []}
-
-    # First check if the nvidia-cuda-nvcc-cu* package is installed. We ignore CUDA_ROOT
-    # because that is the same behaviour of jax.
     cuda_paths = get_cuda_paths_from_nvidia_pypi()
-
-    # If not, try to find the CUDA_PATH by hand
-    if len(cuda_paths) > 0:
-        nvidia_pypi_package = True
-    else:
-        nvidia_pypi_package = False
-        _cuda_path = get_cuda_path()
-        if _cuda_path is None:
-            cuda_paths = []
-        else:
-            cuda_paths = [_cuda_path]
-
-    if len(cuda_paths) == 0:
-        return cuda_info
+    nvidia_pypi_package = bool(cuda_paths)
+    if not cuda_paths:
+        cuda_path = get_cuda_path()
+        if cuda_path is None:
+            return cuda_info
+        cuda_paths = [cuda_path]
 
     for cuda_path in cuda_paths:
         incdir = os.path.join(cuda_path, "include")
         if os.path.isdir(incdir):
             cuda_info["compile"].append(incdir)
+    if not link_runtime:
+        return cuda_info
 
+    for cuda_path in cuda_paths:
         for libdir in ("lib64", "lib"):
             full_dir = os.path.join(cuda_path, libdir)
             if os.path.isdir(full_dir):
@@ -361,22 +353,29 @@ def get_nanobind_source():
     return os.path.join(nanobind.source_dir(), "nb_combined.cpp")
 
 
-def get_bridge_extension(include_dirs, abi=None, mpi_include=None, backend="cpu"):
+def get_bridge_extension(
+    backend, include_dirs, *, abi=None, mpi_include=None, libraries=(), **link_options
+):
     module = f"mpi_xla_bridge_{backend}"
     depends = [f"{CPP_SUBMODULE_PATH}/mpi_ops_common.h"]
-    # OMPI_SKIP_MPICXX disables the deprecated Open MPI C++ bindings.
+    libraries = list(libraries)
     macros = [("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")]
     if abi:
         module = f"{module}_{abi}"
         include_dirs = [mpi_include, *include_dirs]
         depends.extend([f"{CPP_SUBMODULE_PATH}/mpi_dlopen.h", f"{mpi_include}/mpi.h"])
-        libraries = ["dl"] if sys.platform == "linux" else []
+        if sys.platform == "linux":
+            libraries.append("dl")
         macros.extend(
-            [(f"MPI4JAX_{abi.upper()}", "1"), ("MPI4JAX_MODULE_NAME", module)]
+            [
+                ("MPI4JAX_RUNTIME_MPI", "1"),
+                (f"MPI4JAX_{abi.upper()}", "1"),
+                ("MPI4JAX_MODULE_NAME", module),
+            ]
         )
-    else:
-        # On Linux mpicc typically uses a C compiler and needs libstdc++ explicitly.
-        libraries = ["stdc++"] if sys.platform.startswith("linux") else []
+    elif sys.platform.startswith("linux"):
+        # mpicc may use a C compiler for linking.
+        libraries.append("stdc++")
 
     return Extension(
         name=f"{CPP_SUBMODULE_NAME}.{module}",
@@ -390,6 +389,7 @@ def get_bridge_extension(include_dirs, abi=None, mpi_include=None, backend="cpu"
         language="c++",
         extra_compile_args=["-std=c++17", "-fvisibility=hidden"],
         define_macros=macros,
+        **link_options,
     )
 
 
@@ -440,56 +440,29 @@ def get_extensions():
         if mpi_abi_includes:
             backends = {"cpu": include_dirs}
             if sys.platform == "linux":
-                cuda_include_dirs = get_cuda_info()["compile"]
+                cuda_include_dirs = get_cuda_info(link_runtime=False)["compile"]
                 if cuda_include_dirs:
                     backends["cuda"] = include_dirs + cuda_include_dirs
 
             return [
-                get_bridge_extension(dirs, abi, mpi_include, backend)
+                get_bridge_extension(backend, dirs, abi=abi, mpi_include=mpi_include)
                 for abi, mpi_include in mpi_abi_includes.items()
                 for backend, dirs in backends.items()
             ]
-        extensions.append(get_bridge_extension(include_dirs))
+        extensions.append(get_bridge_extension("cpu", include_dirs))
 
     cuda_info = get_cuda_info()
 
-    # Add nanobind-based C++ extension for CUDA with XLA FFI support
-    if (
-        HAS_NANOBIND
-        and jaxlib_include
-        and cuda_info["compile"]
-        and cuda_info["libdirs"]
-    ):
-        cuda_cpp_include_dirs = (
-            get_nanobind_include_dirs() + [jaxlib_include] + cuda_info["compile"]
+    if jaxlib_include and cuda_info["compile"] and cuda_info["libdirs"]:
+        extensions.append(
+            get_bridge_extension(
+                "cuda",
+                include_dirs + cuda_info["compile"],
+                library_dirs=cuda_info["libdirs"],
+                libraries=cuda_info["libs"],
+                runtime_library_dirs=cuda_info["rpaths"],
+            )
         )
-
-        cuda_cpp_extra_args = {}
-        if len(cuda_info["rpaths"]) > 0:
-            cuda_cpp_extra_args["runtime_library_dirs"] = cuda_info["rpaths"]
-
-        # On Linux, we need to explicitly link against libstdc++ when using mpicc
-        cuda_cpp_libs = list(cuda_info["libs"])
-        if sys.platform.startswith("linux"):
-            cuda_cpp_libs.append("stdc++")
-
-        cuda_cpp_extension = Extension(
-            name=f"{CPP_SUBMODULE_NAME}.mpi_xla_bridge_cuda",
-            sources=[
-                f"{CPP_SUBMODULE_PATH}/mpi_xla_bridge_cuda.cpp",
-                get_nanobind_source(),
-            ],
-            include_dirs=cuda_cpp_include_dirs,
-            library_dirs=cuda_info["libdirs"],
-            libraries=cuda_cpp_libs,
-            language="c++",
-            extra_compile_args=["-std=c++17", "-fvisibility=hidden"],
-            # OMPI_SKIP_MPICXX: ignore deprecated OpenMPI C++ bindings
-            # NB_COMPACT_ASSERTIONS: nanobind compact assertion mode
-            define_macros=[("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")],
-            **cuda_cpp_extra_args,
-        )
-        extensions.append(cuda_cpp_extension)
     else:
         print_warning("CUDA path not found", "(GPU extensions will not be built)")
 

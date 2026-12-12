@@ -41,7 +41,7 @@ def test_ensure_xpu_ext(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("override", "supported", "vendor", "ipc", "stage", "warn"),
+    ("override", "supported", "vendor", "ipc", "stage_on_host", "expect_warning"),
     [
         (None, False, "Open MPI", None, True, False),
         (None, True, "Open MPI", None, False, False),
@@ -53,7 +53,9 @@ def test_ensure_xpu_ext(monkeypatch):
         ("1", False, "Open MPI", None, False, False),
     ],
 )
-def test_cuda_mpi_setup(monkeypatch, override, supported, vendor, ipc, stage, warn):
+def test_cuda_mpi_setup(
+    monkeypatch, override, supported, vendor, ipc, stage_on_host, expect_warning
+):
     import os
     import warnings
     from types import SimpleNamespace
@@ -86,8 +88,8 @@ def test_cuda_mpi_setup(monkeypatch, override, supported, vendor, ipc, stage, wa
         decorators.setup_cuda_mpi()
         decorators.setup_cuda_mpi()
 
-    assert copy_modes == [stage]
-    assert len(captured) == int(warn)
-    if warn:
+    assert copy_modes == [stage_on_host]
+    assert len(captured) == int(expect_warning)
+    if expect_warning:
         assert "I_MPI_OFFLOAD_IPC=0" in str(captured[0].message)
     assert os.environ.get("I_MPI_OFFLOAD_IPC") == ipc

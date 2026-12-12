@@ -21,7 +21,8 @@ We recommend that you use ``pip`` to install mpi4jax (but a distribution is also
    $ pip install mpi4jax
    $ conda install -c conda-forge mpi4jax
 
-Building from source via ``pip`` requires a working MPI installation. If you don't already have MPI and want to get started as quickly as possible, try ``conda``, which bundles the MPI library (but remember `not to mix pip and conda <https://www.anaconda.com/blog/using-pip-in-a-conda-environment>`_).
+Source builds require a working MPI installation. Conda can install MPI with
+mpi4jax in the same environment.
 
 .. warning::
 
@@ -64,8 +65,7 @@ usually sufficient to specify the ``MPICC`` environment variable *before* instal
 Building a wheel with runtime MPI selection
 -------------------------------------------
 
-On Linux and macOS, set both variables to the directories containing the MPICH
-and Open MPI native ABI ``mpi.h`` files.
+On Linux and macOS, build with the MPICH and Open MPI native ABI headers.
 
 .. code:: bash
 
@@ -73,49 +73,36 @@ and Open MPI native ABI ``mpi.h`` files.
    MPI4JAX_BUILD_OPENMPI_INCLUDE=/path/to/openmpi/include \
      python -m pip wheel --no-deps .
 
-Use the wheel with MPICH or Open MPI on Linux and macOS, or Intel MPI on Linux.
-Use the launcher from the same MPI installation as ``mpi4py``.
+The wheel supports MPICH and Open MPI on Linux and macOS, plus Intel MPI on
+Linux. Use the launcher from the same MPI installation as ``mpi4py``.
 
-On Linux, wheels built with CUDA headers also include the CUDA bridge. Set
-:envvar:`CUDA_ROOT` to a CUDA toolkit directory at build time or install the
-NVIDIA CUDA 12 compiler and runtime packages in the build environment. The
-bridge loads ``libcudart`` when first used and can find it in an NVIDIA runtime
-wheel or on the system. Use a source build for XPU or other MPI ABIs.
+To include the CUDA bridge on Linux, set :envvar:`CUDA_ROOT` to a CUDA toolkit
+directory, or install ``nvidia-cuda-nvcc-cu12`` and ``nvidia-cuda-runtime-cu12``
+in the build environment and pass ``--no-build-isolation``. The bridge finds
+``libcudart`` in an NVIDIA wheel or on the system when first used.
+
+Use a source build for XPU or other MPI ABIs.
 
 
 Installation with NVIDIA GPU support (CUDA)
 -------------------------------------------
 
-.. note::
-
-   There are 3 ways to install jax with CUDA support:
-   - using a pypi-distributed CUDA installation (suggested by jax developers) ``pip install -U 'jax[cuda12]'`` 
-   - using the locally-installed CUDA version, which must be compatible with jax. ``pip install -U 'jax[cuda12_local]'`` 
-   The procedure to install ``mpi4jax`` for the two situations is different.
-
-To use ``mpi4jax`` with pypi-distributed nvidia packages, which is the preferred way to install jax, you **must** install ``mpi4jax`` disabling
-the build-time-isolation in order for it to link to the libraries in the nvidia-cuda-nvcc-cu12 package. To do so, run the following command:
+For a source build against the NVIDIA packages installed by ``jax[cuda12]``,
+install ``nanobind`` and disable build isolation.
 
 .. code:: bash
 
-   # assuming pip install -U 'jax[cuda12]' has been run
    $ pip install nanobind
-   $ pip install mpi4jax --no-build-isolation
+   $ pip install --no-build-isolation --no-binary=mpi4jax mpi4jax
 
-Alternatively, if you want to install ``mpi4jax`` with a locally-installed CUDA version, you can run the following command we need 
-to be able to locate the CUDA headers on your system. If they are not detected automatically, you can set the environment 
-variable :envvar:`CUDA_ROOT` when installing ``mpi4jax``::
+For a source build against a local CUDA toolkit, set :envvar:`CUDA_ROOT``.
 
-   $ CUDA_ROOT=/usr/local/cuda pip install --no-build-isolation mpi4jax
+.. code:: bash
 
-Direct communication from GPU memory requires a CUDA-aware MPI library.
-Use that library with ``mpi4py`` and launch ranks with its MPI launcher.
-When MPI reports CUDA support, mpi4jax passes CUDA buffers directly to MPI.
-For other configurations, mpi4jax stages data through host memory.
+   $ CUDA_ROOT=/usr/local/cuda pip install --no-build-isolation --no-binary=mpi4jax mpi4jax
 
-.. seealso::
-
-   Read :ref:`here <gpu-usage>` on how to use zero-copy GPU communication after installation.
+To pass GPU buffers directly to MPI, use a CUDA-aware MPI installation with
+``mpi4py``. See :ref:`gpu-usage` for capability detection and overrides.
 
 
 Installation with Intel GPU/XPU support

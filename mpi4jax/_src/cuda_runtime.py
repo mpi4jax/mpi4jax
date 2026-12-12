@@ -26,9 +26,10 @@ def load_cudart():
         ("libcudart.so.13", "libcudart.so.12", "libcudart.so.11.0", "libcudart.so")
     )
 
-    # Prefer the CUDA runtime already loaded by JAX, if it is discoverable.
+    candidates = tuple(dict.fromkeys(candidates))
+    # Reuse a loaded runtime before opening another copy.
     for mode in (os.RTLD_NOLOAD, os.RTLD_LOCAL):
-        for candidate in dict.fromkeys(candidates):
+        for candidate in candidates:
             try:
                 return CDLL(candidate, mode=mode)
             except OSError:

@@ -13,7 +13,7 @@ namespace ffi = xla::ffi;
 
 namespace mpi4jax {
 
-#if defined(MPI4JAX_MPICH) || defined(MPI4JAX_OPENMPI)
+#ifdef MPI4JAX_RUNTIME_MPI
 static decltype(&::cudaMemcpyAsync) cudaMemcpyAsync;
 static decltype(&::cudaStreamSynchronize) cudaStreamSynchronize;
 static decltype(&::cudaGetErrorName) cudaGetErrorName;
@@ -871,10 +871,10 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
 #define MPI4JAX_MODULE_NAME mpi_xla_bridge_cuda
 #endif
 
-MPI4JAX_NB_MODULE(MPI4JAX_MODULE_NAME, m) {
+NB_MODULE(MPI4JAX_MODULE_NAME, m) {
     m.doc() = "C++ MPI XLA bridge for CUDA (nanobind) with XLA FFI support";
 
-#if defined(MPI4JAX_MPICH) || defined(MPI4JAX_OPENMPI)
+#ifdef MPI4JAX_RUNTIME_MPI
     load_mpi_symbols();
     m.def("load_cuda_symbols", &load_cuda_symbols);
 #endif

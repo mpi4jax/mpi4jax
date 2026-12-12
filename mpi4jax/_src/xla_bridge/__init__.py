@@ -11,7 +11,7 @@ from ..jax_compat import register_custom_call_target
 def _load_cpu_bridge():
     linked_module = f"{__name__}.mpi_xla_bridge_cpu"
     if find_spec(linked_module) is not None:
-        return import_module(linked_module)
+        return import_module(linked_module), ""
 
     vendor, _ = _MPI.get_vendor()
     abi = {"MPICH": "mpich", "Intel MPI": "mpich", "Open MPI": "openmpi"}.get(vendor)
@@ -21,7 +21,8 @@ def _load_cpu_bridge():
             "Build mpi4jax from source to use this MPI installation."
         )
 
-    bridge = import_module(f"{linked_module}_{abi}")
+    abi_suffix = f"_{abi}"
+    bridge = import_module(linked_module + abi_suffix)
     info = bridge.MPI_ABI_INFO
     mpi_types = {
         "sizeof_comm": _MPI.Comm,
@@ -39,10 +40,10 @@ def _load_cpu_bridge():
             "Build mpi4jax from source to use this MPI installation."
         )
     sys.modules[linked_module] = bridge
-    return bridge
+    return bridge, abi_suffix
 
 
-mpi_xla_bridge_cpu = _load_cpu_bridge()
+mpi_xla_bridge_cpu, _mpi_abi_suffix = _load_cpu_bridge()
 
 # Re-export MPI_STATUS_IGNORE_ADDR from C++ module
 MPI_STATUS_IGNORE_ADDR = mpi_xla_bridge_cpu.MPI_STATUS_IGNORE_ADDR
@@ -121,17 +122,16 @@ def _check_mpi_abi_compatibility():
         raise RuntimeError(error_msg)
 
 
-# Run the check on import (can be disabled with environment variable)
-if mpi_xla_bridge_cpu.__name__.endswith(".mpi_xla_bridge_cpu") and not os.getenv(
-    "MPI4JAX_SKIP_ABI_CHECK", ""
-).lower() in ("1", "true", "yes"):
+if not _mpi_abi_suffix and os.getenv("MPI4JAX_SKIP_ABI_CHECK", "").lower() not in (
+    "1",
+    "true",
+    "yes",
+):
     _check_mpi_abi_compatibility()
 
-# Look for the CUDA bridge built for the same ABI as the CPU bridge.
 _cuda_module = f"{__name__}.mpi_xla_bridge_cuda"
-_cuda_variant = mpi_xla_bridge_cpu.__name__.replace("bridge_cpu", "bridge_cuda")
 try:
-    mpi_xla_bridge_cuda = import_module(_cuda_variant)
+    mpi_xla_bridge_cuda = import_module(_cuda_module + _mpi_abi_suffix)
 except ImportError:
     HAS_CUDA_EXT = False
 else:

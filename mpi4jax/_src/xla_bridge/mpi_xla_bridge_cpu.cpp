@@ -516,10 +516,10 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
 #define MPI4JAX_MODULE_NAME mpi_xla_bridge_cpu
 #endif
 
-MPI4JAX_NB_MODULE(MPI4JAX_MODULE_NAME, m) {
+NB_MODULE(MPI4JAX_MODULE_NAME, m) {
     m.doc() = "mpi4jax CPU XLA bridge using FFI API";
 
-#if defined(MPI4JAX_MPICH) || defined(MPI4JAX_OPENMPI)
+#ifdef MPI4JAX_RUNTIME_MPI
     load_mpi_symbols();
 #endif
 

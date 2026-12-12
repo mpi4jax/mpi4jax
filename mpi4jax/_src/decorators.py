@@ -63,11 +63,11 @@ def setup_cuda_mpi():
         if _cuda_mpi_setup_done:
             return
 
-        cuda_copy_behavior = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
+        cuda_mpi_override = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
 
-        if _is_truthy(cuda_copy_behavior):
+        if _is_truthy(cuda_mpi_override):
             has_cuda_mpi = True
-        elif _is_falsy(cuda_copy_behavior):
+        elif _is_falsy(cuda_mpi_override):
             has_cuda_mpi = False
         else:
             has_cuda_mpi = _mpi_supports_cuda()

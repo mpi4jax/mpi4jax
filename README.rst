@@ -42,12 +42,12 @@ Depending on the different jax backends you want to use, you can install mpi4jax
 
 (for more informations on jax GPU distributions, `see the JAX installation instructions <https://github.com/google/jax#installation>`_)
 
-In case your MPI installation is not detected correctly, `it can help to install mpi4py separately <https://mpi4py.readthedocs.io/en/stable/install.html>`_. When using a pre-installed ``mpi4py``, you *must* use ``--no-build-isolation`` when installing ``mpi4jax``:
+In case your MPI installation is not detected correctly, `it can help to install mpi4py separately <https://mpi4py.readthedocs.io/en/stable/install.html>`_. When building mpi4jax from source against an existing ``mpi4py`` installation, use ``--no-build-isolation``.
 
 .. code:: bash
 
    # if mpi4py is already installed
-   $ pip install cython
+   $ pip install nanobind
    $ pip install mpi4jax --no-build-isolation
 
 `Our documentation includes some more advanced installation examples. <https://mpi4jax.readthedocs.io/en/latest/installation.html>`_

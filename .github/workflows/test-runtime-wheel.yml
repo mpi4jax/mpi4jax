@@ -48,13 +48,14 @@ jobs:
             python -m pip wheel --no-build-isolation --no-deps . -w dist
 
           python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel-contents"
+          bridge_dir="$RUNNER_TEMP/wheel-contents/mpi4jax/_src/xla_bridge"
           backends=(cpu)
           if [[ "$RUNNER_OS" == Linux ]]; then
             backends+=(cuda)
           fi
           for backend in "${backends[@]}"; do
             for abi in mpich openmpi; do
-              so=("$RUNNER_TEMP"/wheel-contents/mpi4jax/_src/xla_bridge/mpi_xla_bridge_"${backend}_${abi}".*.so)
+              so=("$bridge_dir"/mpi_xla_bridge_"${backend}_${abi}".*.so)
               if [[ "$RUNNER_OS" == Linux ]]; then
                 dependencies=$(readelf -d "${so[0]}")
               else
