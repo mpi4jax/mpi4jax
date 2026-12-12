@@ -8,6 +8,7 @@ import pathlib
 import fnmatch
 
 from setuptools import setup, find_packages
+from setuptools.command.build import build
 from setuptools.extension import Extension
 from setuptools.command.build_ext import build_ext
 
@@ -78,8 +79,45 @@ def print_warning(*lines):
 ############
 
 
+def get_mpi_abi_includes():
+    includes = {
+        abi: os.environ.get(f"MPI4JAX_BUILD_{abi.upper()}_INCLUDE")
+        for abi in ("mpich", "openmpi")
+    }
+    if not any(includes.values()):
+        return {}
+    if sys.platform not in ("linux", "darwin") or not all(includes.values()):
+        raise RuntimeError(
+            "The runtime MPI wheel build requires Linux or macOS and both "
+            "MPI4JAX_BUILD_MPICH_INCLUDE and MPI4JAX_BUILD_OPENMPI_INCLUDE."
+        )
+    for path in includes.values():
+        if not (pathlib.Path(path) / "mpi.h").is_file():
+            raise RuntimeError(f"MPI header mpi.h not found in {path}")
+    return includes
+
+
+class custom_build(build):
+    def initialize_options(self):
+        super().initialize_options()
+        if get_mpi_abi_includes():
+            self.build_base = os.path.join(self.build_base, "mpiabi")
+
+
 class custom_build_ext(build_ext):
     def build_extensions(self):
+        if get_mpi_abi_includes():
+            # Both variants compile the same sources with different MPI headers.
+            build_temp = self.build_temp
+            try:
+                for ext in self.extensions:
+                    module = ext.name.rsplit(".", 1)[-1]
+                    self.build_temp = os.path.join(build_temp, module)
+                    self.build_extension(ext)
+            finally:
+                self.build_temp = build_temp
+            return
+
         mpi_compiler = os.environ.get("MPI4JAX_BUILD_MPICC", shutil.which("mpicc"))
         if mpi_compiler is None or not os.path.exists(mpi_compiler):
             raise RuntimeError(
@@ -323,6 +361,36 @@ def get_nanobind_source():
     return os.path.join(nanobind.source_dir(), "nb_combined.cpp")
 
 
+def get_cpu_extension(include_dirs, abi=None, mpi_include=None):
+    module = "mpi_xla_bridge_cpu"
+    depends = [f"{CPP_SUBMODULE_PATH}/mpi_ops_common.h"]
+    # OMPI_SKIP_MPICXX disables the deprecated Open MPI C++ bindings.
+    macros = [("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")]
+    if abi:
+        module = f"{module}_{abi}"
+        include_dirs = [mpi_include, *include_dirs]
+        depends.extend([f"{CPP_SUBMODULE_PATH}/mpi_dlopen.h", f"{mpi_include}/mpi.h"])
+        libraries = ["dl"] if sys.platform == "linux" else []
+        macros.extend([(f"MPI4JAX_{abi.upper()}", "1"), ("MPI4JAX_CPU_MODULE", module)])
+    else:
+        # On Linux mpicc typically uses a C compiler and needs libstdc++ explicitly.
+        libraries = ["stdc++"] if sys.platform.startswith("linux") else []
+
+    return Extension(
+        name=f"{CPP_SUBMODULE_NAME}.{module}",
+        sources=[
+            f"{CPP_SUBMODULE_PATH}/mpi_xla_bridge_cpu.cpp",
+            get_nanobind_source(),
+        ],
+        depends=depends,
+        include_dirs=include_dirs,
+        libraries=libraries,
+        language="c++",
+        extra_compile_args=["-std=c++17", "-fvisibility=hidden"],
+        define_macros=macros,
+    )
+
+
 def get_extensions():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     require_extensions = any(
@@ -366,27 +434,13 @@ def get_extensions():
     else:
         include_dirs = get_nanobind_include_dirs() + [jaxlib_include]
 
-        # On Linux, we need to explicitly link against libstdc++ when using mpicc
-        # as the compiler (which is typically a C compiler wrapper)
-        cpp_libraries = []
-        if sys.platform.startswith("linux"):
-            cpp_libraries = ["stdc++"]
-
-        cpp_extension = Extension(
-            name=f"{CPP_SUBMODULE_NAME}.mpi_xla_bridge_cpu",
-            sources=[
-                f"{CPP_SUBMODULE_PATH}/mpi_xla_bridge_cpu.cpp",
-                get_nanobind_source(),
-            ],
-            include_dirs=include_dirs,
-            libraries=cpp_libraries,
-            language="c++",
-            extra_compile_args=["-std=c++17", "-fvisibility=hidden"],
-            # OMPI_SKIP_MPICXX: ignore deprecated OpenMPI C++ bindings
-            # NB_COMPACT_ASSERTIONS: nanobind compact assertion mode
-            define_macros=[("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")],
-        )
-        extensions.append(cpp_extension)
+        mpi_abi_includes = get_mpi_abi_includes()
+        if mpi_abi_includes:
+            return [
+                get_cpu_extension(include_dirs, abi, mpi_include)
+                for abi, mpi_include in mpi_abi_includes.items()
+            ]
+        extensions.append(get_cpu_extension(include_dirs))
 
     cuda_info = get_cuda_info()
 
@@ -477,7 +531,7 @@ with open(os.path.join(here, "README.rst"), encoding="utf-8") as f:
 
 
 cmdclass = versioneer.get_cmdclass()
-cmdclass.update(build_ext=custom_build_ext)
+cmdclass.update(build=custom_build, build_ext=custom_build_ext)
 
 setup(
     name="mpi4jax",

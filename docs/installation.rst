@@ -21,7 +21,7 @@ We recommend that you use ``pip`` to install mpi4jax (but a distribution is also
    $ pip install mpi4jax
    $ conda install -c conda-forge mpi4jax
 
-Installing via ``pip`` requires a working installation of MPI to succeed. If you don't already have MPI and want to get started as quickly as possible, try ``conda``, which bundles the MPI library (but remember `not to mix pip and conda <https://www.anaconda.com/blog/using-pip-in-a-conda-environment>`_).
+Building from source via ``pip`` requires a working MPI installation. If you don't already have MPI and want to get started as quickly as possible, try ``conda``, which bundles the MPI library (but remember `not to mix pip and conda <https://www.anaconda.com/blog/using-pip-in-a-conda-environment>`_).
 
 .. warning::
 
@@ -32,13 +32,12 @@ And that is it! If you are familiar with MPI, you should in principle be able to
 Selecting the MPI distribution
 ------------------------------
 
-``mpi4jax`` will use the MPI distribution with which ``mpi4py`` was built.
-If ``mpi4py`` is not installed, it will be installed automatically before
-installing ``mpi4jax``.
+For a source build, use the same MPI installation for ``mpicc`` and for
+``mpi4py`` at runtime.
 
 .. warning::
 
-   If ``mpi4py`` is already installed, you *must* use ``--no-build-isolation`` when installing ``mpi4jax``:
+   When building against an existing ``mpi4py`` installation, use ``--no-build-isolation``.
 
    .. code:: bash
 
@@ -60,6 +59,23 @@ usually sufficient to specify the ``MPICC`` environment variable *before* instal
 .. seealso::
 
    In doubt, please refer to `the mpi4py documentation <https://mpi4py.readthedocs.io/en/stable/install.html>`_.
+
+
+Building a CPU wheel with runtime MPI selection
+-----------------------------------------------
+
+On Linux and macOS, set both variables to the directories containing the MPICH
+and Open MPI native ABI ``mpi.h`` files.
+
+.. code:: bash
+
+   MPI4JAX_BUILD_MPICH_INCLUDE=/path/to/mpich/include \
+   MPI4JAX_BUILD_OPENMPI_INCLUDE=/path/to/openmpi/include \
+     python -m pip wheel --no-deps .
+
+Use the wheel with MPICH or Open MPI on Linux and macOS, or Intel MPI on Linux.
+The CPU bridge uses the MPI library loaded by ``mpi4py``. Use the launcher from
+the same MPI installation. Use a source build for CUDA, XPU, or other MPI ABIs.
 
 
 Installation with NVIDIA GPU support (CUDA)

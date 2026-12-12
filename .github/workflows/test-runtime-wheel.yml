@@ -1,0 +1,126 @@
+name: Runtime MPI wheel
+
+on:
+  pull_request:
+
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install "setuptools>=82.0.1" wheel mpi4py nanobind "jax[cpu]" \
+            -c mpi4jax/_src/_latest_jax_version.txt
+          for mpi in mpich openmpi; do
+            python -m venv "$RUNNER_TEMP/$mpi"
+            "$RUNNER_TEMP/$mpi/bin/python" -m pip install "$mpi"
+          done
+
+      - name: Build wheel and inspect dependencies
+        shell: bash
+        run: |
+          MPI4JAX_BUILD_MPICH_INCLUDE="$RUNNER_TEMP/mpich/include" \
+          MPI4JAX_BUILD_OPENMPI_INCLUDE="$RUNNER_TEMP/openmpi/include" \
+            python -m pip wheel --no-build-isolation --no-deps . -w dist
+
+          python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel-contents"
+          for abi in mpich openmpi; do
+            so=("$RUNNER_TEMP"/wheel-contents/mpi4jax/_src/xla_bridge/mpi_xla_bridge_cpu_"$abi".*.so)
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              dependencies=$(readelf -d "${so[0]}")
+            else
+              dependencies=$(otool -L "${so[0]}")
+            fi
+            if grep -E 'lib(mpi|mpich|impi)[._-]' <<< "$dependencies"; then
+              echo "An MPI link dependency was found in the $abi bridge"
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpi4jax-wheel-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        mpi: [mpich, openmpi]
+        include:
+          - os: ubuntu-latest
+            mpi: intelmpi
+
+    env:
+      JAX_PLATFORMS: cpu
+      MPICH_INTERFACE_HOSTNAME: localhost
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpi4jax-wheel-${{ matrix.os }}
+          path: wheel
+
+      - uses: mpi4py/setup-mpi@v1
+        with:
+          mpi: ${{ matrix.mpi }}
+
+      - name: Install wheel and test dependencies
+        run: |
+          python -m pip install wheel/*.whl pytest tqdm \
+            -c mpi4jax/_src/_latest_jax_version.txt
+
+      - name: Test installed wheel
+        working-directory: ${{ runner.temp }}
+        env:
+          MPI_IMPLEMENTATION: ${{ matrix.mpi }}
+        timeout-minutes: 8
+        run: |
+          python - <<'PY'
+          import os
+          from mpi4py import MPI
+          from mpi4jax._src.xla_bridge import mpi_xla_bridge_cpu
+
+          vendor, abi = {
+              "mpich": ("MPICH", "mpich"),
+              "openmpi": ("Open MPI", "openmpi"),
+              "intelmpi": ("Intel MPI", "mpich"),
+          }[os.environ["MPI_IMPLEMENTATION"]]
+          assert MPI.get_vendor()[0] == vendor, MPI.get_vendor()
+          assert mpi_xla_bridge_cpu.__name__.endswith(f"_cpu_{abi}"), mpi_xla_bridge_cpu
+          PY
+
+          python -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests"
+          mpiexec -n 2 python -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests"
