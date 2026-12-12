@@ -127,12 +127,15 @@ if mpi_xla_bridge_cpu.__name__.endswith(".mpi_xla_bridge_cpu") and not os.getenv
 ).lower() in ("1", "true", "yes"):
     _check_mpi_abi_compatibility()
 
-# Try to import CUDA C++ extension
+# Look for the CUDA bridge built for the same ABI as the CPU bridge.
+_cuda_module = f"{__name__}.mpi_xla_bridge_cuda"
+_cuda_variant = mpi_xla_bridge_cpu.__name__.replace("bridge_cpu", "bridge_cuda")
 try:
-    from . import mpi_xla_bridge_cuda
+    mpi_xla_bridge_cuda = import_module(_cuda_variant)
 except ImportError:
     HAS_CUDA_EXT = False
 else:
+    sys.modules[_cuda_module] = mpi_xla_bridge_cuda
     HAS_CUDA_EXT = True
 
 # Try to import XPU C++ extension

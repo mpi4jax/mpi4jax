@@ -21,6 +21,8 @@
 #include "mpi_dlopen.h"
 #endif
 
+#define MPI4JAX_NB_MODULE(name, m) NB_MODULE(name, m)
+
 // XLA FFI headers from jaxlib
 #include "xla/ffi/api/ffi.h"
 

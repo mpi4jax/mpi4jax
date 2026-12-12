@@ -2,6 +2,8 @@ import os
 import warnings
 import functools
 
+from mpi4py import MPI
+
 # global variables to keep track of state
 _cuda_mpi_setup_done = False
 _sycl_mpi_setup_done = False
@@ -35,13 +37,28 @@ def _is_falsy(str_val):
     return str_val.lower() in ("false", "0", "off")
 
 
+def _mpi_supports_cuda():
+    from ctypes import CDLL, c_int
+
+    if not MPI.Is_initialized() or MPI.Is_finalized():
+        return False
+
+    try:
+        # Use the MPI library in mpi4py's loader scope.
+        query = CDLL(MPI.__file__).MPIX_Query_cuda_support
+    except (OSError, AttributeError):
+        return False
+
+    query.argtypes = []
+    query.restype = c_int
+    return query() == 1
+
+
 def setup_cuda_mpi():
     global _cuda_mpi_setup_done
 
     if _cuda_mpi_setup_done:
         return
-
-    _cuda_mpi_setup_done = True
 
     cuda_copy_behavior = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
 
@@ -50,18 +67,29 @@ def setup_cuda_mpi():
     elif _is_falsy(cuda_copy_behavior):
         has_cuda_mpi = False
     else:
-        has_cuda_mpi = False
-        warn_msg = (
-            "Not using CUDA-enabled MPI. "
-            "If you are sure that your MPI library is built with CUDA support, "
-            "set MPI4JAX_USE_CUDA_MPI=1. To silence this warning, "
-            "set MPI4JAX_USE_CUDA_MPI=0."
+        has_cuda_mpi = _mpi_supports_cuda()
+
+    if (
+        has_cuda_mpi
+        and MPI.get_vendor()[0] == "Intel MPI"
+        and "I_MPI_OFFLOAD_IPC" not in os.environ
+    ):
+        warnings.warn(
+            "Intel MPI's default GPU IPC transport can fail with JAX CUDA arrays. "
+            "If you encounter a CUDA IPC error, set I_MPI_OFFLOAD_IPC=0 "
+            "before launching MPI.",
+            stacklevel=2,
         )
-        warnings.warn(warn_msg)
 
     from .xla_bridge import mpi_xla_bridge_cuda
 
+    if hasattr(mpi_xla_bridge_cuda, "load_cuda_symbols"):
+        from .cuda_runtime import load_cudart
+
+        mpi_xla_bridge_cuda.load_cuda_symbols(load_cudart()._handle)
+
     mpi_xla_bridge_cuda.set_copy_to_host(not has_cuda_mpi)
+    _cuda_mpi_setup_done = True
 
 
 def setup_sycl_mpi():

@@ -25,6 +25,7 @@ namespace mpi4jax {
     X(MPI_Barrier) \
     X(MPI_Bcast) \
     X(MPI_Comm_rank) \
+    X(MPI_Comm_size) \
     X(MPI_Error_string) \
     X(MPI_Gather) \
     X(MPI_Get_library_version) \
@@ -44,7 +45,7 @@ MPI4JAX_MPI_FUNCTIONS(MPI4JAX_DECLARE)
 inline MPI_Comm runtime_comm_world;
 
 template<typename T>
-inline T resolve_mpi_symbol(void* module, const char* name) {
+inline T resolve_symbol(void* module, const char* name) {
     void* address = dlsym(module, name);
     if (!address) {
         throw std::runtime_error(std::string("Cannot resolve ") + name + ": " + dlerror());
@@ -64,12 +65,12 @@ inline void load_mpi_symbols() {
         throw std::runtime_error(std::string("Cannot locate mpi4py's MPI library: ") + dlerror());
     }
 
-#define MPI4JAX_RESOLVE(name) name = resolve_mpi_symbol<decltype(name)>(module.get(), #name);
+#define MPI4JAX_RESOLVE(name) name = resolve_symbol<decltype(name)>(module.get(), #name);
     MPI4JAX_MPI_FUNCTIONS(MPI4JAX_RESOLVE)
 #undef MPI4JAX_RESOLVE
 
 #ifdef MPI4JAX_OPENMPI
-    runtime_comm_world = resolve_mpi_symbol<MPI_Comm>(module.get(), "ompi_mpi_comm_world");
+    runtime_comm_world = resolve_symbol<MPI_Comm>(module.get(), "ompi_mpi_comm_world");
 #else
     runtime_comm_world = MPI_COMM_WORLD;
 #endif

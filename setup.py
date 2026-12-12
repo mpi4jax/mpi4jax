@@ -361,8 +361,8 @@ def get_nanobind_source():
     return os.path.join(nanobind.source_dir(), "nb_combined.cpp")
 
 
-def get_cpu_extension(include_dirs, abi=None, mpi_include=None):
-    module = "mpi_xla_bridge_cpu"
+def get_bridge_extension(include_dirs, abi=None, mpi_include=None, backend="cpu"):
+    module = f"mpi_xla_bridge_{backend}"
     depends = [f"{CPP_SUBMODULE_PATH}/mpi_ops_common.h"]
     # OMPI_SKIP_MPICXX disables the deprecated Open MPI C++ bindings.
     macros = [("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")]
@@ -371,7 +371,9 @@ def get_cpu_extension(include_dirs, abi=None, mpi_include=None):
         include_dirs = [mpi_include, *include_dirs]
         depends.extend([f"{CPP_SUBMODULE_PATH}/mpi_dlopen.h", f"{mpi_include}/mpi.h"])
         libraries = ["dl"] if sys.platform == "linux" else []
-        macros.extend([(f"MPI4JAX_{abi.upper()}", "1"), ("MPI4JAX_CPU_MODULE", module)])
+        macros.extend(
+            [(f"MPI4JAX_{abi.upper()}", "1"), ("MPI4JAX_MODULE_NAME", module)]
+        )
     else:
         # On Linux mpicc typically uses a C compiler and needs libstdc++ explicitly.
         libraries = ["stdc++"] if sys.platform.startswith("linux") else []
@@ -379,7 +381,7 @@ def get_cpu_extension(include_dirs, abi=None, mpi_include=None):
     return Extension(
         name=f"{CPP_SUBMODULE_NAME}.{module}",
         sources=[
-            f"{CPP_SUBMODULE_PATH}/mpi_xla_bridge_cpu.cpp",
+            f"{CPP_SUBMODULE_PATH}/mpi_xla_bridge_{backend}.cpp",
             get_nanobind_source(),
         ],
         depends=depends,
@@ -436,11 +438,18 @@ def get_extensions():
 
         mpi_abi_includes = get_mpi_abi_includes()
         if mpi_abi_includes:
+            backends = {"cpu": include_dirs}
+            if sys.platform == "linux":
+                cuda_include_dirs = get_cuda_info()["compile"]
+                if cuda_include_dirs:
+                    backends["cuda"] = include_dirs + cuda_include_dirs
+
             return [
-                get_cpu_extension(include_dirs, abi, mpi_include)
+                get_bridge_extension(dirs, abi, mpi_include, backend)
                 for abi, mpi_include in mpi_abi_includes.items()
+                for backend, dirs in backends.items()
             ]
-        extensions.append(get_cpu_extension(include_dirs))
+        extensions.append(get_bridge_extension(include_dirs))
 
     cuda_info = get_cuda_info()
 

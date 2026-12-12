@@ -32,6 +32,9 @@ jobs:
         run: |
           python -m pip install "setuptools>=82.0.1" wheel mpi4py nanobind "jax[cpu]" \
             -c mpi4jax/_src/_latest_jax_version.txt
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python -m pip install nvidia-cuda-nvcc-cu12 nvidia-cuda-runtime-cu12
+          fi
           for mpi in mpich openmpi; do
             python -m venv "$RUNNER_TEMP/$mpi"
             "$RUNNER_TEMP/$mpi/bin/python" -m pip install "$mpi"
@@ -45,17 +48,23 @@ jobs:
             python -m pip wheel --no-build-isolation --no-deps . -w dist
 
           python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel-contents"
-          for abi in mpich openmpi; do
-            so=("$RUNNER_TEMP"/wheel-contents/mpi4jax/_src/xla_bridge/mpi_xla_bridge_cpu_"$abi".*.so)
-            if [[ "$RUNNER_OS" == Linux ]]; then
-              dependencies=$(readelf -d "${so[0]}")
-            else
-              dependencies=$(otool -L "${so[0]}")
-            fi
-            if grep -E 'lib(mpi|mpich|impi)[._-]' <<< "$dependencies"; then
-              echo "An MPI link dependency was found in the $abi bridge"
-              exit 1
-            fi
+          backends=(cpu)
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            backends+=(cuda)
+          fi
+          for backend in "${backends[@]}"; do
+            for abi in mpich openmpi; do
+              so=("$RUNNER_TEMP"/wheel-contents/mpi4jax/_src/xla_bridge/mpi_xla_bridge_"${backend}_${abi}".*.so)
+              if [[ "$RUNNER_OS" == Linux ]]; then
+                dependencies=$(readelf -d "${so[0]}")
+              else
+                dependencies=$(otool -L "${so[0]}")
+              fi
+              if grep -E 'lib(mpi|mpich|impi|cudart)[._-]' <<< "$dependencies"; then
+                echo "An MPI or CUDA link dependency was found in the $backend $abi bridge"
+                exit 1
+              fi
+            done
           done
 
       - uses: actions/upload-artifact@v4
@@ -101,6 +110,18 @@ jobs:
         run: |
           python -m pip install wheel/*.whl pytest tqdm \
             -c mpi4jax/_src/_latest_jax_version.txt
+
+      - name: Resolve CUDA symbols on Linux
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install nvidia-cuda-runtime-cu12
+          python - <<'PY'
+          from mpi4jax._src.cuda_runtime import load_cudart
+          from mpi4jax._src.xla_bridge import mpi_xla_bridge_cuda
+
+          mpi_xla_bridge_cuda.load_cuda_symbols(load_cudart()._handle)
+          PY
 
       - name: Test installed wheel
         working-directory: ${{ runner.temp }}

@@ -512,12 +512,11 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
 // ============================================================================
 // Nanobind module definition
 // ============================================================================
-#ifndef MPI4JAX_CPU_MODULE
-#define MPI4JAX_CPU_MODULE mpi_xla_bridge_cpu
+#ifndef MPI4JAX_MODULE_NAME
+#define MPI4JAX_MODULE_NAME mpi_xla_bridge_cpu
 #endif
-#define MPI4JAX_NB_MODULE(name, m) NB_MODULE(name, m)
 
-MPI4JAX_NB_MODULE(MPI4JAX_CPU_MODULE, m) {
+MPI4JAX_NB_MODULE(MPI4JAX_MODULE_NAME, m) {
     m.doc() = "mpi4jax CPU XLA bridge using FFI API";
 
 #if defined(MPI4JAX_MPICH) || defined(MPI4JAX_OPENMPI)

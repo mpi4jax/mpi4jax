@@ -30,22 +30,17 @@ Instead, you need to use the returned array from :func:`mpi4jax.recv`:
 Using CUDA MPI
 --------------
 
-``mpi4jax`` is able to communicate data directly from and to GPU memory. :doc:`This requires that MPI, JAX, and mpi4jax are built with CUDA support. <installation>`
+When JAX and mpi4jax have CUDA support, mpi4jax asks the running MPI library
+whether it accepts CUDA buffers. If the library reports support, mpi4jax passes
+GPU buffers directly to MPI. Otherwise, it stages data through host memory.
 
-Currently, we cannot detect whether MPI was built with CUDA support.
-Therefore, by default, ``mpi4jax`` will not read directly from GPU
-memory, but instead copy to the CPU and back.
+Set ``MPI4JAX_USE_CUDA_MPI=0`` to force host staging. If your MPI library supports
+CUDA buffers and does not expose a capability query, set
+``MPI4JAX_USE_CUDA_MPI=1`` to pass device buffers directly.
 
-If you are certain that the underlying MPI library was built with CUDA
-support, you can set the following environment variable:
-
-.. code:: bash
-
-   $ export MPI4JAX_USE_CUDA_MPI=1
-
-Data will then be copied directly from GPU to GPU. If your MPI library
-does not have CUDA support, you will receive a segmentation fault when
-trying to access GPU memory.
+If Intel MPI reports a CUDA IPC error such as ``cuIpcGetMemHandle``, set
+``I_MPI_OFFLOAD_IPC=0`` before launching MPI. This disables Intel MPI's
+intra-node GPU IPC transport.
 
 Using Intel XPU aware MPI
 ~~~~~~~~~~~~~~~~~~~~~~~~~

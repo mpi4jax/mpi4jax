@@ -61,8 +61,8 @@ usually sufficient to specify the ``MPICC`` environment variable *before* instal
    In doubt, please refer to `the mpi4py documentation <https://mpi4py.readthedocs.io/en/stable/install.html>`_.
 
 
-Building a CPU wheel with runtime MPI selection
------------------------------------------------
+Building a wheel with runtime MPI selection
+-------------------------------------------
 
 On Linux and macOS, set both variables to the directories containing the MPICH
 and Open MPI native ABI ``mpi.h`` files.
@@ -74,8 +74,13 @@ and Open MPI native ABI ``mpi.h`` files.
      python -m pip wheel --no-deps .
 
 Use the wheel with MPICH or Open MPI on Linux and macOS, or Intel MPI on Linux.
-The CPU bridge uses the MPI library loaded by ``mpi4py``. Use the launcher from
-the same MPI installation. Use a source build for CUDA, XPU, or other MPI ABIs.
+Use the launcher from the same MPI installation as ``mpi4py``.
+
+On Linux, wheels built with CUDA headers also include the CUDA bridge. Set
+:envvar:`CUDA_ROOT` to a CUDA toolkit directory at build time or install the
+NVIDIA CUDA 12 compiler and runtime packages in the build environment. The
+bridge loads ``libcudart`` when first used and can find it in an NVIDIA runtime
+wheel or on the system. Use a source build for XPU or other MPI ABIs.
 
 
 Installation with NVIDIA GPU support (CUDA)
@@ -103,13 +108,10 @@ variable :envvar:`CUDA_ROOT` when installing ``mpi4jax``::
 
    $ CUDA_ROOT=/usr/local/cuda pip install --no-build-isolation mpi4jax
 
-This is sufficient for most situations. However, ``mpi4jax`` will copy all data from GPU to CPU and back before and after invoking MPI.
-
-If this is a bottleneck in your application, you can build MPI with CUDA support and *communicate directly from GPU memory*. This requires that you re-build the entire stack:
-
-- Your MPI library, e.g. `OpenMPI <https://www.open-mpi.org/faq/?category=buildcuda>`_, with CUDA support.
-- ``mpi4py``, linked to your CUDA-enabled MPI installation.
-- ``mpi4jax``, using the correct ``mpi4py`` installation.
+Direct communication from GPU memory requires a CUDA-aware MPI library.
+Use that library with ``mpi4py`` and launch ranks with its MPI launcher.
+When MPI reports CUDA support, mpi4jax passes CUDA buffers directly to MPI.
+For other configurations, mpi4jax stages data through host memory.
 
 .. seealso::
 
