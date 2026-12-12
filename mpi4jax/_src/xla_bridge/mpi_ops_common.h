@@ -17,6 +17,10 @@
 #include <random>
 #include <string>
 
+#if defined(MPI4JAX_MPICH) || defined(MPI4JAX_OPENMPI)
+#include "mpi_dlopen.h"
+#endif
+
 // XLA FFI headers from jaxlib
 #include "xla/ffi/api/ffi.h"
 
@@ -419,7 +423,11 @@ inline MpiAbiInfo get_mpi_abi_info() {
         sizeof(MPI_Datatype),
         sizeof(MPI_Op),
         sizeof(MPI_Status),
+#if defined(MPI4JAX_MPICH) || defined(MPI4JAX_OPENMPI)
+        to_handle(runtime_comm_world),
+#else
         to_handle(MPI_COMM_WORLD),
+#endif
         lib_version
     };
 }

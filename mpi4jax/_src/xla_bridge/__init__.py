@@ -1,11 +1,48 @@
 import os
+import sys
+from importlib import import_module
+from importlib.util import find_spec
 
 from mpi4py import MPI as _MPI
 
 from ..jax_compat import register_custom_call_target
 
-# Import C++ module with FFI support (required for CPU)
-from . import mpi_xla_bridge_cpu
+
+def _load_cpu_bridge():
+    linked_module = f"{__name__}.mpi_xla_bridge_cpu"
+    if find_spec(linked_module) is not None:
+        return import_module(linked_module)
+
+    vendor, _ = _MPI.get_vendor()
+    abi = {"MPICH": "mpich", "Intel MPI": "mpich", "Open MPI": "openmpi"}.get(vendor)
+    if abi is None:
+        raise ImportError(
+            f"No MPI ABI variant in this mpi4jax wheel matches {vendor}. "
+            "Build mpi4jax from source to use this MPI installation."
+        )
+
+    bridge = import_module(f"{linked_module}_{abi}")
+    info = bridge.MPI_ABI_INFO
+    mpi_types = {
+        "sizeof_comm": _MPI.Comm,
+        "sizeof_datatype": _MPI.Datatype,
+        "sizeof_op": _MPI.Op,
+        "sizeof_status": _MPI.Status,
+    }
+    if (
+        any(info[key] != _MPI._sizeof(mpi_type) for key, mpi_type in mpi_types.items())
+        or info["comm_world_handle"] != _MPI._handleof(_MPI.COMM_WORLD)
+        or info["mpi_library_version"] != _MPI.Get_library_version().rstrip("\0")
+    ):
+        raise ImportError(
+            "mpi4jax could not match the MPI library and ABI used by mpi4py. "
+            "Build mpi4jax from source to use this MPI installation."
+        )
+    sys.modules[linked_module] = bridge
+    return bridge
+
+
+mpi_xla_bridge_cpu = _load_cpu_bridge()
 
 # Re-export MPI_STATUS_IGNORE_ADDR from C++ module
 MPI_STATUS_IGNORE_ADDR = mpi_xla_bridge_cpu.MPI_STATUS_IGNORE_ADDR
@@ -85,7 +122,9 @@ def _check_mpi_abi_compatibility():
 
 
 # Run the check on import (can be disabled with environment variable)
-if not os.getenv("MPI4JAX_SKIP_ABI_CHECK", "").lower() in ("1", "true", "yes"):
+if mpi_xla_bridge_cpu.__name__.endswith(".mpi_xla_bridge_cpu") and not os.getenv(
+    "MPI4JAX_SKIP_ABI_CHECK", ""
+).lower() in ("1", "true", "yes"):
     _check_mpi_abi_compatibility()
 
 # Try to import CUDA C++ extension
