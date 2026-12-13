@@ -21,8 +21,20 @@ We recommend that you use ``pip`` to install mpi4jax (but a distribution is also
    $ pip install mpi4jax
    $ conda install -c conda-forge mpi4jax
 
-Source builds require a working MPI installation. Conda can install MPI with
-mpi4jax in the same environment.
+On supported platforms, pip installs a prebuilt wheel for GIL-enabled CPython
+3.12 and later. The Linux x86-64 wheel targets manylinux_2_28. The macOS wheel
+targets Apple Silicon. Both use the CPython stable ABI and load MPI from the
+installation used by ``mpi4py``.
+
+To build against a specific MPI or CUDA installation, request the source
+distribution. A source build requires a working MPI installation.
+
+.. code:: bash
+
+   $ pip install --no-binary=mpi4jax mpi4jax
+
+Other Python versions and platforms can also build from source. Conda can
+install MPI with mpi4jax in the same environment.
 
 .. warning::
 

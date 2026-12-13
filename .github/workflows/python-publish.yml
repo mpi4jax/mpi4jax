@@ -1,45 +1,45 @@
-# This workflows will upload a Python Package using Twine when a release is created
-# For more information see: https://help.github.com/en/actions/language-and-framework-guides/using-python-with-github-actions#publishing-to-package-registries
-
 name: Upload Python Package
 
 on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
+  wheels:
+    uses: ./.github/workflows/test-runtime-wheel.yml
+
   deploy:
+    needs: wheels
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/p/mpi4jax
     permissions:
-      id-token: write  # IMPORTANT: this permission is mandatory for trusted publishing
+      contents: read
+      id-token: write
 
     steps:
-      # fetch-depth: 0 gets full history and tags so versioneer can compute a version
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v2
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: "3.12"
 
-      - name: Setup MPI (mpich)
-        uses: mpi4py/setup-mpi@v1
+      - name: Build source distribution
+        run: |
+          python -m pip install build
+          python -m build --sdist
+
+      - uses: actions/download-artifact@v4
         with:
-          mpi: mpich
+          pattern: mpi4jax-wheel-*
+          path: dist
+          merge-multiple: true
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install setuptools wheel twine mpi4py nanobind
-      
-      - name: Build package
-        run: |
-          python setup.py sdist
-      
-      - name: Publish package distributions to PyPI
+      - name: Publish source and wheels to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

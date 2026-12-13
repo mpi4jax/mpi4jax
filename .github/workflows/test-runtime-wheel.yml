@@ -2,6 +2,7 @@ name: Runtime MPI wheel
 
 on:
   pull_request:
+  workflow_call:
 
   push:
     branches:
@@ -25,28 +26,26 @@ jobs:
           fetch-depth: 0
 
       - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
         with:
-          python-version: "3.14"
+          python-version: "3.12"
 
-      - name: Install build dependencies
+      - name: Build macOS wheel
+        if: runner.os == 'macOS'
+        run: bash conf/build-runtime-wheel.sh
+
+      - name: Build manylinux wheel
+        if: runner.os == 'Linux'
         run: |
-          python -m pip install "setuptools>=82.0.1" wheel mpi4py nanobind "jax[cpu]" \
-            -c mpi4jax/_src/_latest_jax_version.txt
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            python -m pip install nvidia-cuda-nvcc-cu12 nvidia-cuda-runtime-cu12
-          fi
-          for mpi in mpich openmpi; do
-            python -m venv "$RUNNER_TEMP/$mpi"
-            "$RUNNER_TEMP/$mpi/bin/python" -m pip install "$mpi"
-          done
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e PIP_NO_CACHE_DIR=1 \
+            -v "$GITHUB_WORKSPACE:/project" -w /project \
+            quay.io/pypa/manylinux_2_28_x86_64 \
+            bash -c 'export PATH="/opt/python/cp312-cp312/bin:$PATH"; bash conf/build-runtime-wheel.sh'
 
-      - name: Build wheel and inspect dependencies
+      - name: Inspect wheel dependencies
         shell: bash
         run: |
-          MPI4JAX_BUILD_MPICH_INCLUDE="$RUNNER_TEMP/mpich/include" \
-          MPI4JAX_BUILD_OPENMPI_INCLUDE="$RUNNER_TEMP/openmpi/include" \
-            python -m pip wheel --no-build-isolation --no-deps . -w dist
-
           python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel-contents"
           bridge_dir="$RUNNER_TEMP/wheel-contents/mpi4jax/_src/xla_bridge"
           backends=(cpu)
@@ -83,9 +82,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         mpi: [mpich, openmpi]
+        python-version: ["3.14"]
+        jax-version: [latest]
         include:
           - os: ubuntu-latest
             mpi: intelmpi
+            python-version: "3.14"
+            jax-version: latest
+          - os: ubuntu-latest
+            mpi: mpich
+            python-version: "3.12"
+            jax-version: "0.6.0"
+          - os: macos-latest
+            mpi: mpich
+            python-version: "3.12"
+            jax-version: latest
 
     env:
       JAX_PLATFORMS: cpu
@@ -96,7 +107,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -108,9 +119,14 @@ jobs:
           mpi: ${{ matrix.mpi }}
 
       - name: Install wheel and test dependencies
+        env:
+          JAX_VERSION: ${{ matrix.jax-version }}
         run: |
-          python -m pip install wheel/*.whl pytest tqdm \
-            -c mpi4jax/_src/_latest_jax_version.txt
+          jax_args=(-c mpi4jax/_src/_latest_jax_version.txt)
+          if [[ "$JAX_VERSION" != latest ]]; then
+            jax_args=("jax==$JAX_VERSION")
+          fi
+          python -m pip install wheel/*.whl pytest tqdm "${jax_args[@]}"
 
       - name: Resolve CUDA symbols on Linux
         if: runner.os == 'Linux'

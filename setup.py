@@ -52,6 +52,11 @@ DEV_DEPENDENCIES = [
 
 CPP_SUBMODULE_NAME = "mpi4jax._src.xla_bridge"
 CPP_SUBMODULE_PATH = "mpi4jax/_src/xla_bridge"
+# Build on the ABI floor to keep all Python symbols within the advertised ABI.
+CPYTHON_ABI3_BUILD = sys.implementation.name == "cpython" and sys.version_info[:2] == (
+    3,
+    12,
+)
 
 
 #######
@@ -101,7 +106,8 @@ class custom_build(build):
     def initialize_options(self):
         super().initialize_options()
         if get_mpi_abi_includes():
-            self.build_base = os.path.join(self.build_base, "mpiabi")
+            mode = "mpiabi-abi3" if CPYTHON_ABI3_BUILD else "mpiabi"
+            self.build_base = os.path.join(self.build_base, mode)
 
 
 class custom_build_ext(build_ext):
@@ -360,6 +366,9 @@ def get_bridge_extension(
     depends = [f"{CPP_SUBMODULE_PATH}/mpi_ops_common.h"]
     libraries = list(libraries)
     macros = [("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")]
+    limited_api = abi is not None and CPYTHON_ABI3_BUILD
+    if limited_api:
+        macros.append(("Py_LIMITED_API", "0x030C0000"))
     if abi:
         module = f"{module}_{abi}"
         include_dirs = [mpi_include, *include_dirs]
@@ -389,6 +398,7 @@ def get_bridge_extension(
         language="c++",
         extra_compile_args=["-std=c++17", "-fvisibility=hidden"],
         define_macros=macros,
+        py_limited_api=limited_api,
         **link_options,
     )
 
@@ -515,6 +525,11 @@ with open(os.path.join(here, "README.rst"), encoding="utf-8") as f:
 cmdclass = versioneer.get_cmdclass()
 cmdclass.update(build=custom_build, build_ext=custom_build_ext)
 
+extensions = get_extensions()
+wheel_options = {}
+if extensions and all(ext.py_limited_api for ext in extensions):
+    wheel_options["bdist_wheel"] = {"py_limited_api": "cp312"}
+
 setup(
     name="mpi4jax",
     author="Filippo Vicentini",
@@ -541,7 +556,8 @@ setup(
         "Topic :: Scientific/Engineering",
     ],
     packages=find_packages(),
-    ext_modules=get_extensions(),
+    ext_modules=extensions,
+    options=wheel_options,
     python_requires=">=3.10",
     install_requires=BASE_DEPENDENCIES,
     extras_require={
