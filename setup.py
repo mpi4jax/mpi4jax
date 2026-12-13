@@ -303,38 +303,17 @@ def get_cuda_info(*, link_runtime=True):
             if os.path.isdir(full_dir):
                 cuda_info["libdirs"].append(full_dir)
 
-    # We need to link against libcudart.so
-    #   - If we are using standard CUDA installations, we simply add a link flag to
-    #     libcudart.so
-    #   - If we are using the nvidia-cuda-nvcc-cu* package, we need to find the exact
-    #     version of libcudart.so to link against because the the package does not provide
-    #     a generic binding to libcudart.so but only libcudart.so.XX.
-    #
-    # Moreover, if we are using nvidia-cuda-nvcc we must add @rpath (runtime search paths)
-    # because we do not expect the user to set LD_LIBRARY_PATH to the nvidia-cuda-nvcc
-    # package.
     if not nvidia_pypi_package:
         cuda_info["libs"].append("cudart")
     else:
+        # NVIDIA wheels may ship only a versioned libcudart. Link by filename
+        # and add its directory to the runtime library search path.
         possible_libcudart = find_files(cuda_paths, "libcudart.so*")
-
-        if "libcudart.so" in possible_libcudart:
-            # If generic symlink is present, use standard linker flag.
-            # In theory with nvidia-cuda-nvcc-cu12 we should never reach this point
-            # But in the future they might fix it.
-            cuda_info["libs"].append("cudart")
-        elif len(possible_libcudart) > 0:
-            # This should be the standard case for nvidia-cuda-nvcc-cu*
-            # where we find a library libcudart.so.XX . The syntax to link to a
-            # specific version is -l:libcudart.so.XX
-            # We arbitrarily choose the first one
-            # and we add the runtime search path accordingly
+        if possible_libcudart:
             lib_to_link = possible_libcudart[0]
             cuda_info["libs"].append(f":{os.path.basename(lib_to_link)}")
             cuda_info["rpaths"].append(os.path.dirname(lib_to_link))
         else:
-            # If we cannot find libcudart.so, we cannot build the extension
-            # This should never happen with nvidia-cuda-nvcc-cu* package
             cuda_info["libs"].append("cudart")
 
     print("\n\nCUDA INFO:", cuda_info, "\n\n")
@@ -476,38 +455,16 @@ def get_extensions():
     else:
         print_warning("CUDA path not found", "(GPU extensions will not be built)")
 
-    # Add nanobind-based C++ extension for XPU/SYCL with XLA FFI support
     sycl_info = get_sycl_info()
-    if (
-        HAS_NANOBIND
-        and jaxlib_include
-        and sycl_info["compile"]
-        and sycl_info["libdirs"]
-    ):
-        xpu_cpp_include_dirs = (
-            get_nanobind_include_dirs() + [jaxlib_include] + sycl_info["compile"]
+    if jaxlib_include and sycl_info["compile"] and sycl_info["libdirs"]:
+        extensions.append(
+            get_bridge_extension(
+                "xpu",
+                include_dirs + sycl_info["compile"],
+                library_dirs=sycl_info["libdirs"],
+                libraries=sycl_info["libs"],
+            )
         )
-
-        xpu_cpp_libs = list(sycl_info["libs"])
-        if sys.platform.startswith("linux"):
-            xpu_cpp_libs.append("stdc++")
-
-        xpu_cpp_extension = Extension(
-            name=f"{CPP_SUBMODULE_NAME}.mpi_xla_bridge_xpu",
-            sources=[
-                f"{CPP_SUBMODULE_PATH}/mpi_xla_bridge_xpu.cpp",
-                get_nanobind_source(),
-            ],
-            include_dirs=xpu_cpp_include_dirs,
-            library_dirs=sycl_info["libdirs"],
-            libraries=xpu_cpp_libs,
-            language="c++",
-            extra_compile_args=["-std=c++17", "-fvisibility=hidden"],
-            # OMPI_SKIP_MPICXX: ignore deprecated OpenMPI C++ bindings
-            # NB_COMPACT_ASSERTIONS: nanobind compact assertion mode
-            define_macros=[("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")],
-        )
-        extensions.append(xpu_cpp_extension)
     else:
         print_warning(
             "SYCL (Intel Basekit) path not found",

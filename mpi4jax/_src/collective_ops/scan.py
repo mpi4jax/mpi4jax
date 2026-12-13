@@ -23,7 +23,6 @@ from mpi4jax._src.jax_compat import (
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -104,7 +103,6 @@ def _mpi_scan_xla_encode(ctx, x, op, comm):
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_scan_xla_encode_cpu = translation_rule_cpu(_mpi_scan_xla_encode)
 mpi_scan_xla_encode_cuda = translation_rule_cuda(_mpi_scan_xla_encode)
 mpi_scan_xla_encode_xpu = translation_rule_xpu(_mpi_scan_xla_encode)
 
@@ -118,6 +116,6 @@ mpi_scan_p.def_impl(mpi_scan_impl)
 mpi_scan_p.def_effectful_abstract_eval(mpi_scan_abstract_eval)
 
 # assign to the primitive the correct encoder
-register_lowering(mpi_scan_p, mpi_scan_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_scan_p, _mpi_scan_xla_encode, platform="cpu")
 register_lowering(mpi_scan_p, mpi_scan_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_scan_p, mpi_scan_xla_encode_xpu, platform="xpu")

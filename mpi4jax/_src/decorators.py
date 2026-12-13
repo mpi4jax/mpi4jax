@@ -124,25 +124,6 @@ def setup_sycl_mpi():
     mpi_xla_bridge_xpu.set_copy_to_host(not has_sycl_mpi)
 
 
-def translation_rule_cpu(func):
-    """XLA primitive translation rule on CPU for mpi4jax custom calls.
-
-    This runs generic setup and boilerplate functions.
-    """
-    # NOTE: currently does nothing, but we keep it for consistency
-
-    # functions to call before running the translation rule
-    setup_funcs = ()
-
-    @functools.wraps(func)
-    def wrapped(*args, **kwargs):
-        for f in setup_funcs:
-            f()
-        return func(*args, **kwargs)
-
-    return wrapped
-
-
 def translation_rule_cuda(func):
     """XLA primitive translation rule on GPU for mpi4jax custom calls.
 
