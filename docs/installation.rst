@@ -56,7 +56,7 @@ For a source build, use the same MPI installation for ``mpicc`` and for
 
       # if mpi4py and JAX are already installed
       $ pip install nanobind
-      $ pip install mpi4jax --no-build-isolation
+      $ pip install --no-binary=mpi4jax --no-build-isolation mpi4jax
 
 To check which MPI library both libraries link to, run the following command in your
 prompt.
