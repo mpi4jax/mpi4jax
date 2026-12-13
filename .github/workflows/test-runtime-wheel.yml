@@ -35,6 +35,7 @@ jobs:
         env:
           ARCHFLAGS: -arch arm64
           MACOSX_DEPLOYMENT_TARGET: "11.0"
+          _PYTHON_HOST_PLATFORM: macosx-11.0-arm64
         run: |
           bash conf/build-runtime-wheel.sh
           test -f dist/*-cp312-abi3-macosx_*_arm64.whl
@@ -63,6 +64,7 @@ jobs:
               if [[ "$RUNNER_OS" == Linux ]]; then
                 dependencies=$(readelf -d "${so[0]}")
               else
+                test "$(lipo -archs "${so[0]}")" = arm64
                 dependencies=$(otool -L "${so[0]}")
               fi
               if grep -E 'lib(mpi|mpich|impi|cudart)[._-]' <<< "$dependencies"; then
