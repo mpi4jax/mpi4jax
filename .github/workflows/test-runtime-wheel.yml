@@ -30,9 +30,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build macOS wheel
+      - name: Build macOS arm64 wheel
         if: runner.os == 'macOS'
-        run: bash conf/build-runtime-wheel.sh
+        env:
+          ARCHFLAGS: -arch arm64
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          bash conf/build-runtime-wheel.sh
+          test -f dist/*-cp312-abi3-macosx_*_arm64.whl
 
       - name: Build manylinux wheel
         if: runner.os == 'Linux'
