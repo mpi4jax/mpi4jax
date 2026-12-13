@@ -2,13 +2,8 @@
 # this calls MPI_Init and registers mpi4py's atexit handler
 from mpi4py import MPI
 
-# check version of JAX and jaxlib
-from .jax_compat import check_jax_version
-
-check_jax_version()
-
 # this registers our custom XLA functions
-from . import xla_bridge  # noqa: E402
+from . import xla_bridge
 
 # register atexit handler to flush JAX buffers
 import atexit  # noqa: E402
@@ -40,7 +35,7 @@ from .collective_ops.sendrecv import sendrecv  # noqa: E402
 from .utils import has_cuda_support, has_sycl_support  # noqa: E402
 
 # sanitize namespace
-del check_jax_version, xla_bridge, MPI, atexit, flush
+del xla_bridge, MPI, atexit, flush
 
 __all__ = [
     "allgather",
