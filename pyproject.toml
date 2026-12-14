@@ -40,6 +40,7 @@ dev = [
 
 [tool.hatch.version]
 source = "vcs"
+fallback-version = "0+unknown"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["*.so", "*.pyd", "/mpi4jax/_src/_latest_jax_version.txt"]
