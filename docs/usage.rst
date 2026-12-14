@@ -111,10 +111,15 @@ number of times when it communicates. Point-to-point calls need matching
 peers and tags. Ranks in a collective need to issue the same collectives
 in the same order on their communicator.
 
-In this two-rank example, the forward pass sends the value from rank 0
-to rank 1. The backward pass sends its cotangent from rank 1 to rank 0.
-Rank 1 passes its differentiated argument ``x`` to ``recv`` as a template
-with the required shape and dtype. MPI ignores the template's contents.
+With JAX 0.12.1, ``jax.grad`` and pullbacks from ``jax.vjp`` keep the
+reverse exchange even on ranks with constant floating-point buffers.
+This includes calls composed with ``jax.jit``, ``jax.vmap``, and
+``jax.checkpoint``. Checkpointing can recompute local calculations and
+saves MPI results for the backward pass.
+
+In this two-rank example, the forward pass sends a value from rank 0 to
+rank 1. The backward pass sends its cotangent from rank 1 to rank 0.
+The ``recv`` template specifies the shape and dtype. MPI ignores its contents.
 
 .. code-block:: python
 
@@ -141,30 +146,22 @@ Run this script with ``mpirun -n 2 python send_grad.py``. To reason about
 changes to this example, follow the value in the forward pass and the
 cotangent in the backward pass.
 
-- **Matching calls.** Rank 0 can return a constant local loss. Its
-  ``send(x, ...)`` still participates in AD, so it receives the
-  derivative of rank 1's loss. An explicit zero seed passed to an
-  already-traced pullback is also fine. The matching call carries zero.
-- **Missing derivative call.** Changing rank 1's template to
-  ``jnp.zeros_like(x)`` or ``jax.lax.stop_gradient(x)`` removes its
-  dependency on the differentiated argument. The forward receive still
-  runs. JAX skips its derivative rule, so rank 0's backward receive has
-  no matching send. The same issue can arise with a shape-only buffer
+- Rank 0 can return a constant local loss. Its ``send(x, ...)``
+  receives the derivative of rank 1's loss during the pullback.
+  An explicit zero seed passed to the pullback still sends a message.
+- On JAX 0.12.1, changing the rank 1 template to ``jnp.zeros_like(x)``
+  gives the same gradients. This also applies to a constant template
   on a non-root ``scatter`` rank.
-- **Missing or mismatched calls across ranks.** Running a communicating
-  pullback only on rank 0 leaves its peers out of the backward pass.
-  Calling it twice on one rank and once on another leaves the second
-  call unmatched. The same applies to a backward collective if one rank
-  skips it or reaches a different collective first.
+- Running the pullback only on rank 0 leaves its backward receive
+  unmatched. Running it twice on one rank and once on another leaves
+  the second exchange unmatched.
 
-JAX builds the derivative program from each rank's local argument
-dependencies. Dead-code elimination runs on calls that have already
-been staged. The forward MPI call is an ordered effect, so it is kept
-when its result is unused. A dead-code elimination rule cannot restore
-a derivative call that AD skipped. If the receive template must be
-constant, you can define a ``jax.custom_vjp`` for the enclosing function.
-Pass that function a differentiated argument on each participating rank
-and explicitly match the MPI calls in its backward rule.
+For ``jax.jvp`` and for reverse-mode AD on other JAX versions, use a
+template that depends on a differentiated input, such as ``x`` in the
+example. With a constant or stopped-gradient template, JAX can skip the
+derivative rule before it stages any derivative communication on that
+rank. The ordered effect still keeps the forward MPI call in the
+program.
 
 Debugging a hang
 ~~~~~~~~~~~~~~~~
@@ -188,7 +185,7 @@ Debugging a hang
    executing it. For the example above, print
    ``jax.make_jaxpr(jax.grad(loss))(jnp.array(1.0))``. Rank 0 should show
    ``send_mpi`` followed by ``recv_mpi``, and rank 1 should show the
-   reverse. A constant template on rank 1 leaves only ``recv_mpi`` there.
+   reverse. If rank 1 shows only ``recv_mpi``, its backward send is missing.
 
 Collectives and reductions
 ++++++++++++++++++++++++++
@@ -287,10 +284,11 @@ Supply a receive tag explicitly for an exchange with nonzero send tags.
 
 ``jax.vmap`` packs several directions into one MPI transfer. For example,
 if a sender batches two tangents for a scalar message, its receiver must
-also batch two. Each side needs a mapped argument that carries the batch
-size. Use ``jax.lax.map`` as in the example when a rank has no mapped
-output cotangent, such as rank 0 in this exchange. It runs one pullback
-per seed with the original message shape.
+also batch two. With JAX 0.12.1, reverse-mode AD also batches the
+exchange on ranks with unmapped buffers. Apply the same ``vmap`` batch
+size on all ranks. For ``jax.jvp`` or other JAX versions, use a mapped
+argument in the exchange on each rank, or use ``jax.lax.map`` as in the
+example to run one pullback per seed with the original message shape.
 
 The seed-count check uses the host communicator ``MPI.COMM_WORLD``,
 so every rank reports the same mismatch before JAX launches MPI calls

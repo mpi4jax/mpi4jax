@@ -32,7 +32,12 @@ from mpi4jax._src.decorators import (
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
 
-from ._ad import aval, zeros, register_leading_axis_batcher
+from ._ad import (
+    aval,
+    zeros,
+    register_leading_axis_batcher,
+    tangent_bind,
+)
 
 
 # The Jax primitive
@@ -170,8 +175,13 @@ def _jvp(primals, tangents, *, source, tag, comm, status):
     result = mpi_recv_p.bind(x, source=source, tag=tag, comm=comm, status=status)
     if source == _MPI.PROC_NULL:
         return result, zeros(x)
-    tangent = mpi_recv_p.bind(
-        ad.instantiate_zeros(dx), source=source, tag=tag, comm=comm, status=None
+    tangent = tangent_bind(
+        mpi_recv_p,
+        ad.instantiate_zeros(dx),
+        source=source,
+        tag=tag,
+        comm=comm,
+        status=None,
     )
     return result, tangent
 

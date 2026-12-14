@@ -3,7 +3,7 @@
 from mpi4py import MPI
 
 # check version of JAX and jaxlib
-from .jax_compat import check_jax_version
+from .jax_compat import check_jax_version, has_reverse_participation
 
 check_jax_version()
 
@@ -38,6 +38,16 @@ from .collective_ops.send import send  # noqa: E402
 from .collective_ops.sendrecv import sendrecv  # noqa: E402
 
 from .utils import has_cuda_support, has_sycl_support  # noqa: E402
+
+
+# The reverse-mode extension uses private rules specific to this JAX release.
+if has_reverse_participation:
+    from .reverse_ad import register_reverse_ad
+
+    register_reverse_ad()
+    del register_reverse_ad
+
+del has_reverse_participation
 
 # sanitize namespace
 del check_jax_version, xla_bridge, MPI, atexit, flush
