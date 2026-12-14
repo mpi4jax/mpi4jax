@@ -55,7 +55,7 @@ For a source build, use the same MPI installation for ``mpicc`` and for
    .. code:: bash
 
       # if mpi4py and JAX are already installed
-      $ pip install nanobind
+      $ pip install hatchling hatch-vcs 'setuptools>=82.0.1' nanobind
       $ pip install --no-binary=mpi4jax --no-build-isolation mpi4jax
 
 To check which MPI library both libraries link to, run the following command in your
@@ -100,14 +100,14 @@ Installation with NVIDIA GPU support (CUDA)
 -------------------------------------------
 
 For a source build against the NVIDIA packages installed by ``jax[cuda12]``,
-install ``nanobind`` and disable build isolation.
+install the build dependencies and disable build isolation.
 
 .. code:: bash
 
-   $ pip install nanobind
+   $ pip install hatchling hatch-vcs 'setuptools>=82.0.1' nanobind
    $ pip install --no-build-isolation --no-binary=mpi4jax mpi4jax
 
-For a source build against a local CUDA toolkit, set :envvar:`CUDA_ROOT``.
+For a source build against a local CUDA toolkit, set :envvar:`CUDA_ROOT`.
 
 .. code:: bash
 

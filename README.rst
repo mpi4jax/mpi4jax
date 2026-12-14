@@ -31,7 +31,7 @@ The Linux wheel includes CUDA support. For a CUDA source build, choose the heade
 .. code:: bash
 
    # pip install -U 'jax[cuda12]'
-   $ pip install nanobind
+   $ pip install hatchling hatch-vcs 'setuptools>=82.0.1' nanobind
    $ pip install --no-binary=mpi4jax --no-build-isolation mpi4jax
 
    # pip install -U 'jax[cuda12_local]'
@@ -44,7 +44,7 @@ In case your MPI installation is not detected correctly, `it can help to install
 .. code:: bash
 
    # if mpi4py is already installed
-   $ pip install nanobind
+   $ pip install hatchling hatch-vcs 'setuptools>=82.0.1' nanobind
    $ pip install --no-binary=mpi4jax --no-build-isolation mpi4jax
 
 `Our documentation includes some more advanced installation examples. <https://mpi4jax.readthedocs.io/en/latest/installation.html>`_

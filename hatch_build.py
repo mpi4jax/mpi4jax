@@ -1,54 +1,15 @@
-import os
-import sys
-import shlex
-import shutil
-
-import importlib.util
-import pathlib
 import fnmatch
+import os
+import pathlib
+import shutil
+import sys
+import sysconfig
+from tempfile import TemporaryDirectory
 
-from setuptools import setup, find_packages
-from setuptools.command.build import build
-from setuptools.extension import Extension
+from hatchling.builders.hooks.plugin.interface import BuildHookInterface
+from setuptools import Distribution, Extension
 from setuptools.command.build_ext import build_ext
 
-here = os.path.abspath(os.path.dirname(__file__))
-
-# ensure vendored versioneer is on path
-sys.path.insert(0, here)
-import versioneer  # noqa: E402
-
-try:
-    import nanobind  # noqa: F401
-
-    HAS_NANOBIND = True
-except ImportError:
-    HAS_NANOBIND = False
-
-try:
-    import mpi4py  # noqa: F401
-except ImportError:
-    HAS_MPI4PY = False
-else:
-    HAS_MPI4PY = True
-
-
-##############
-# Requirements
-
-JAX_MINIMUM_VERSION = "0.6.0"
-
-BASE_DEPENDENCIES = ["mpi4py>=3.0.1", "numpy", f"jax>={JAX_MINIMUM_VERSION}"]
-
-DEV_DEPENDENCIES = [
-    "pytest>=6",
-    "pytest-cov>=2.10.1",
-    "coverage[toml]>=5",
-    "pre-commit",
-    "black==23.9",
-    "flake8==3.9.2",
-    "tqdm>=4.52",
-]
 
 CPP_SUBMODULE_NAME = "mpi4jax._src.xla_bridge"
 CPP_SUBMODULE_PATH = "mpi4jax/_src/xla_bridge"
@@ -59,8 +20,6 @@ CPYTHON_ABI3_BUILD = sys.implementation.name == "cpython" and sys.version_info[:
 )
 
 
-#######
-# Utils
 def search_on_path(filenames):
     path_dirs = os.getenv("PATH", "").split(os.pathsep)
 
@@ -78,10 +37,6 @@ def print_warning(*lines):
     for line in lines:
         print("*** WARNING: %s" % line)
     print("**************************************************")
-
-
-# /end Utils
-############
 
 
 def get_mpi_abi_includes():
@@ -102,35 +57,26 @@ def get_mpi_abi_includes():
     return includes
 
 
-class custom_build(build):
-    def initialize_options(self):
-        super().initialize_options()
-        if get_mpi_abi_includes():
-            mode = "mpiabi-abi3" if CPYTHON_ABI3_BUILD else "mpiabi"
-            self.build_base = os.path.join(self.build_base, mode)
+class BridgeBuildExt(build_ext):
+    runtime_mpi: bool
 
-
-class custom_build_ext(build_ext):
     def build_extensions(self):
-        if get_mpi_abi_includes():
-            # Each ABI needs its own object files.
+        if self.runtime_mpi:
+            # MPI ABI variants need separate object files.
             build_temp = self.build_temp
             try:
-                for ext in self.extensions:
-                    module = ext.name.rsplit(".", 1)[-1]
-                    self.build_temp = os.path.join(build_temp, module)
-                    self.build_extension(ext)
+                for extension in self.extensions:
+                    self.build_temp = os.path.join(build_temp, extension.name)
+                    self.build_extension(extension)
             finally:
                 self.build_temp = build_temp
             return
 
-        mpi_compiler = os.environ.get("MPI4JAX_BUILD_MPICC", shutil.which("mpicc"))
-        if mpi_compiler is None or not os.path.exists(mpi_compiler):
+        mpi_compiler = shutil.which(os.environ.get("MPI4JAX_BUILD_MPICC", "mpicc"))
+        if mpi_compiler is None:
             raise RuntimeError(
-                "MPI4JAX_BUILD_MPICC invalid and no MPI compiler found in PATH."
-                "Please set MPI4JAX_BUILD_MPICC to the path of the MPI compiler."
+                "Set MPI4JAX_BUILD_MPICC to an MPI compiler or add mpicc to PATH."
             )
-        mpi_cmd = shlex.split(mpi_compiler)
 
         for exe in (
             "compiler",
@@ -140,47 +86,16 @@ class custom_build_ext(build_ext):
             "linker_so",
             "linker_so_cxx",
         ):
-            if not hasattr(self.compiler, exe):
-                # compatiblity with older setuptools
-                # cxx options require >=72.2.0
-                continue
+            flags = getattr(self.compiler, exe)[1:]
+            self.compiler.set_executable(exe, [mpi_compiler, *flags])
 
-            # peel off compiler executable but keep flags
-            current_flags = getattr(self.compiler, exe)[1:]
-            self.compiler.set_executable(exe, [*mpi_cmd, *current_flags])
-
-        build_ext.build_extensions(self)
+        super().build_extensions()
 
 
-################
-# Cuda detection
-
-
-# partly taken from JAX
-# https://github.com/google/jax/blob/4cca2335220dcc953edd2ac764b2387e53527495/jax/_src/lib/__init__.py#L129
 def get_cuda_paths_from_nvidia_pypi():
-    # try to check if nvidia-cuda-nvcc-cu* is installed
-    # we need to get the site-packages of this install. to do so we use
-    # mpi4py which must be installed
-    mpi4py_spec = importlib.util.find_spec("mpi4py")
+    import mpi4py
 
-    # This should never happen, because we already checked it can be imported
-    # But to be on the safe side, we throw this informative error.
-    if mpi4py_spec is None:
-        raise RuntimeError(
-            "When building mpi4jax with --no-build-isolation "
-            "you must install the dependencies, such as mpi4py and nanobind, "
-            "yourself.\n\n"
-            "Just run ``pip install nanobind mpi4py`` to fix this error."
-        )
-
-    depot_path = pathlib.Path(os.path.dirname(mpi4py_spec.origin)).parent
-
-    # If the pip package nvidia-cuda-nvcc-cu11 is installed, it should have
-    # both of the things XLA looks for in the cuda path, namely bin/ptxas and
-    # nvvm/libdevice/libdevice.10.bc
-    #
-    # The files are split in two sets of directories, so we return both
+    depot_path = pathlib.Path(mpi4py.__file__).parent.parent
     maybe_cuda_paths = [
         depot_path / "nvidia" / "cuda_nvcc",
         depot_path / "nvidia" / "cuda_runtime",
@@ -320,27 +235,11 @@ def get_cuda_info(*, link_runtime=True):
     return cuda_info
 
 
-# /end Cuda detection
-#####################
-
-
-def get_nanobind_include_dirs():
-    """Get include directories required for nanobind."""
-    nb_dir = os.path.dirname(nanobind.__file__)
-    return [
-        nanobind.include_dir(),
-        os.path.join(nb_dir, "ext", "robin_map", "include"),
-    ]
-
-
-def get_nanobind_source():
-    """Get the nb_combined.cpp source file path."""
-    return os.path.join(nanobind.source_dir(), "nb_combined.cpp")
-
-
 def get_bridge_extension(
     backend, include_dirs, *, abi=None, mpi_include=None, libraries=(), **link_options
 ):
+    import nanobind
+
     module = f"mpi_xla_bridge_{backend}"
     depends = [f"{CPP_SUBMODULE_PATH}/mpi_ops_common.h"]
     libraries = list(libraries)
@@ -369,7 +268,7 @@ def get_bridge_extension(
         name=f"{CPP_SUBMODULE_NAME}.{module}",
         sources=[
             f"{CPP_SUBMODULE_PATH}/mpi_xla_bridge_{backend}.cpp",
-            get_nanobind_source(),
+            os.path.join(nanobind.source_dir(), "nb_combined.cpp"),
         ],
         depends=depends,
         include_dirs=include_dirs,
@@ -382,67 +281,33 @@ def get_bridge_extension(
     )
 
 
-def get_extensions():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    require_extensions = any(
-        cmd.startswith(subcmd) for subcmd in ("install", "build", "bdist", "develop")
-    )
+def get_extensions(mpi_abi_includes):
+    import jax.ffi
+    import nanobind
 
-    if not HAS_MPI4PY or not HAS_NANOBIND:
-        # this should only happen when using python setup.py
-        # or pip install --no-build-isolation
-        if require_extensions:
-            print_warning(
-                "mpi4py and/or nanobind are not installed.",
-                "When using pip install --no-build-isolation or python setup.py, ",
-                "they MUST be installed BEFORE attempting to install mpi4jax.",
-                "",
-                "To fix this error, install mpi4py and nanobind.",
-            )
-            raise RuntimeError("Building mpi4jax requires mpi4py and nanobind")
-        else:
-            return []
+    include_dirs = [
+        nanobind.include_dir(),
+        os.path.join(os.path.dirname(nanobind.__file__), "ext", "robin_map", "include"),
+        jax.ffi.include_dir(),
+    ]
 
-    extensions = []
+    if mpi_abi_includes:
+        backends = {"cpu": include_dirs}
+        if sys.platform == "linux":
+            cuda_include_dirs = get_cuda_info(link_runtime=False)["compile"]
+            if cuda_include_dirs:
+                backends["cuda"] = include_dirs + cuda_include_dirs
 
-    # Get jaxlib include directory for XLA FFI headers (required for C++ extensions)
-    jaxlib_include = None
-    try:
-        import jax.ffi
+        return [
+            get_bridge_extension(backend, dirs, abi=abi, mpi_include=mpi_include)
+            for abi, mpi_include in mpi_abi_includes.items()
+            for backend, dirs in backends.items()
+        ]
 
-        jaxlib_include = jax.ffi.include_dir()
-    except (ImportError, AttributeError):
-        pass
-
-    # Add nanobind-based C++ extension for CPU with XLA FFI support
-    # This is required - fail the build if not available
-    if not jaxlib_include:
-        if require_extensions:
-            raise RuntimeError(
-                "Building mpi4jax requires jax.ffi.include_dir() to be available. "
-                f"Please ensure jax >= {JAX_MINIMUM_VERSION} is installed."
-            )
-    else:
-        include_dirs = get_nanobind_include_dirs() + [jaxlib_include]
-
-        mpi_abi_includes = get_mpi_abi_includes()
-        if mpi_abi_includes:
-            backends = {"cpu": include_dirs}
-            if sys.platform == "linux":
-                cuda_include_dirs = get_cuda_info(link_runtime=False)["compile"]
-                if cuda_include_dirs:
-                    backends["cuda"] = include_dirs + cuda_include_dirs
-
-            return [
-                get_bridge_extension(backend, dirs, abi=abi, mpi_include=mpi_include)
-                for abi, mpi_include in mpi_abi_includes.items()
-                for backend, dirs in backends.items()
-            ]
-        extensions.append(get_bridge_extension("cpu", include_dirs))
-
+    extensions = [get_bridge_extension("cpu", include_dirs)]
     cuda_info = get_cuda_info()
 
-    if jaxlib_include and cuda_info["compile"] and cuda_info["libdirs"]:
+    if cuda_info["compile"] and cuda_info["libdirs"]:
         extensions.append(
             get_bridge_extension(
                 "cuda",
@@ -456,7 +321,7 @@ def get_extensions():
         print_warning("CUDA path not found", "(GPU extensions will not be built)")
 
     sycl_info = get_sycl_info()
-    if jaxlib_include and sycl_info["compile"] and sycl_info["libdirs"]:
+    if sycl_info["compile"] and sycl_info["libdirs"]:
         extensions.append(
             get_bridge_extension(
                 "xpu",
@@ -474,52 +339,31 @@ def get_extensions():
     return extensions
 
 
-# get the long description from the README file
-with open(os.path.join(here, "README.rst"), encoding="utf-8") as f:
-    long_description = f.read()
+class NativeBuildHook(BuildHookInterface):
+    def initialize(self, version, build_data):
+        mpi_abi_includes = get_mpi_abi_includes()
+        extensions = get_extensions(mpi_abi_includes)
+        build_data["pure_python"] = False
+        if all(extension.py_limited_api for extension in extensions):
+            platform = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+            build_data["tag"] = f"cp312-abi3-{platform}"
+        else:
+            build_data["infer_tag"] = True
 
+        self.build_dir = TemporaryDirectory(prefix="mpi4jax-")
+        build_dir = pathlib.Path(self.build_dir.name)
+        command = BridgeBuildExt(Distribution({"ext_modules": extensions}))
+        command.runtime_mpi = bool(mpi_abi_includes)
+        command.inplace = version == "editable"
+        command.build_lib = str(build_dir / "lib")
+        command.build_temp = str(build_dir / "temp")
+        command.ensure_finalized()
+        command.run()
 
-cmdclass = versioneer.get_cmdclass()
-cmdclass.update(build=custom_build, build_ext=custom_build_ext)
+        if not command.inplace:
+            for output in command.get_outputs():
+                destination = pathlib.Path(output).relative_to(command.build_lib)
+                build_data["force_include"][output] = destination.as_posix()
 
-extensions = get_extensions()
-wheel_options = {}
-if extensions and all(ext.py_limited_api for ext in extensions):
-    wheel_options["bdist_wheel"] = {"py_limited_api": "cp312"}
-
-setup(
-    name="mpi4jax",
-    author="Filippo Vicentini",
-    author_email="filippovicentini@gmail.com",
-    description=(
-        "Zero-copy MPI communication of JAX arrays, "
-        "for turbo-charged HPC applications in Python ⚡"
-    ),
-    long_description=long_description,
-    url="https://github.com/mpi4jax/mpi4jax",
-    license="MIT",
-    version=versioneer.get_version(),
-    cmdclass=cmdclass,
-    classifiers=[
-        "Programming Language :: Python :: 3",
-        "Programming Language :: C++",
-        "Development Status :: 3 - Alpha",
-        "Environment :: GPU :: NVIDIA CUDA",
-        "Intended Audience :: Science/Research",
-        "License :: OSI Approved :: MIT License",
-        "Operating System :: MacOS :: MacOS X",
-        "Operating System :: POSIX :: Linux",
-        "Operating System :: Unix",
-        "Topic :: Scientific/Engineering",
-    ],
-    packages=find_packages(),
-    ext_modules=extensions,
-    options=wheel_options,
-    python_requires=">=3.10",
-    install_requires=BASE_DEPENDENCIES,
-    extras_require={
-        "dev": DEV_DEPENDENCIES,
-    },
-    package_data={"mpi4jax": ["_src/_latest_jax_version.txt"]},
-    zip_safe=False,
-)
+    def finalize(self, version, build_data, artifact_path):
+        self.build_dir.cleanup()

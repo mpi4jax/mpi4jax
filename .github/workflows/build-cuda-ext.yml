@@ -27,7 +27,6 @@ jobs:
             cuda: "pypi"
 
     steps:
-    # fetch-depth: 0 gets full history and tags so versioneer can compute a version
     - uses: actions/checkout@v4
       with:
         fetch-depth: 0
@@ -67,10 +66,10 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install setuptools wheel mpi4py nanobind jax[cpu]
+        pip install hatchling hatch-vcs "setuptools>=82.0.1" mpi4py nanobind jax[cpu]
 
     - name: Build GPU extensions
       run: |
-        python setup.py build_ext --inplace
-        ls -l mpi4jax/_src/xla_bridge/
-        test -f mpi4jax/_src/xla_bridge/mpi_xla_bridge_cuda*.so
+        python -m pip wheel --no-build-isolation --no-deps . -w dist
+        python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel-contents"
+        test -f "$RUNNER_TEMP"/wheel-contents/mpi4jax/_src/xla_bridge/mpi_xla_bridge_cuda*.so
