@@ -20,6 +20,7 @@ from mpi4jax._src.utils import (
 )
 from mpi4jax._src.jax_compat import (
     abstract_token,
+    physical_aval,
     register_lowering,
     get_token_effect,
     set_token_effect,
@@ -129,7 +130,7 @@ def _mpi_sendrecv_xla_encode(
     comm = unpack_hashable(comm)
     status = unpack_hashable(status)
 
-    send_aval, recv_aval, *_ = ctx.avals_in
+    send_aval, recv_aval = map(physical_aval, ctx.avals_in)
     send_nptype = send_aval.dtype
     recv_nptype = recv_aval.dtype
 
@@ -153,7 +154,7 @@ def _mpi_sendrecv_xla_encode(
     # Output is (result, token) and ctx.avals_out has (result,)
     ctx_with_token = ctx.replace(
         avals_in=(send_aval, abstract_token),
-        avals_out=(*ctx.avals_out, abstract_token),
+        avals_out=(physical_aval(ctx.avals_out[0]), abstract_token),
     )
 
     lowering_rule = ffi_lowering(
