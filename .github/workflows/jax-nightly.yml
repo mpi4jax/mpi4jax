@@ -1,0 +1,117 @@
+name: JAX nightly
+
+on:
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      jax: ${{ steps.nightly.outputs.jax }}
+      jaxlib: ${{ steps.nightly.outputs.jaxlib }}
+    env:
+      JAX_PLATFORMS: cpu
+      MPICH_INTERFACE_HOSTNAME: localhost
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: mpi4py/setup-mpi@v1
+        with:
+          mpi: mpich
+
+      - name: Install JAX nightly and test dependencies
+        id: nightly
+        env:
+          JAX_NIGHTLY_INDEX: https://us-python.pkg.dev/ml-oss-artifacts-published/jax-public-nightly-artifacts-registry/simple/
+        run: |
+          python -m pip install --pre --no-deps --index-url "$JAX_NIGHTLY_INDEX" jax jaxlib
+          python -m pip install 'setuptools>=82.0.1' wheel 'nanobind>=2.0.0' mpi4py pytest tqdm jax jaxlib
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from importlib.metadata import version
+
+          from packaging.version import Version
+
+          versions = {name: version(name) for name in ("jax", "jaxlib")}
+          if not all(Version(value).is_devrelease for value in versions.values()):
+              raise SystemExit(f"Expected JAX and jaxlib nightlies, got {versions}")
+          for name, value in versions.items():
+              print(f"{name}={value}")
+          PY
+
+      - name: Build mpi4jax with the nightly headers
+        timeout-minutes: 8
+        run: python -m pip install --no-build-isolation --no-deps .
+
+      - name: Run the single-process test suite
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 5
+        run: python -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests"
+
+      - name: Run the two-rank test suite
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 5
+        run: mpiexec -n 2 python -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests"
+
+  report:
+    needs: test
+    if: >-
+      failure() && github.event_name == 'schedule' &&
+      github.repository == 'mpi4jax/mpi4jax' && github.run_attempt == '1' &&
+      needs.test.outputs.jax != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: jax-nightly-failure-report
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open an issue for a new failure
+        uses: actions/github-script@v9
+        env:
+          NIGHTLY_JAX_VERSION: ${{ needs.test.outputs.jax }}
+          NIGHTLY_JAXLIB_VERSION: ${{ needs.test.outputs.jaxlib }}
+        with:
+          script: |
+            const marker = '<!-- jax-nightly-failure -->';
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const openReport = issues.find(issue =>
+              !issue.pull_request && issue.body?.includes(marker)
+            );
+            if (openReport) {
+              core.info(`Tracking this failure in #${openReport.number}.`);
+              return;
+            }
+
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: issue } = await github.rest.issues.create({
+              ...context.repo,
+              title: 'JAX nightly compatibility check failed',
+              body: [
+                marker,
+                'The scheduled Linux CPU build or test suite failed with JAX nightly.',
+                '',
+                `- JAX \`${process.env.NIGHTLY_JAX_VERSION}\``,
+                `- jaxlib \`${process.env.NIGHTLY_JAXLIB_VERSION}\``,
+                `- mpi4jax commit \`${context.sha}\``,
+                `- [Failing workflow run](${runUrl})`,
+              ].join('\n'),
+            });
+            core.info(`Opened #${issue.number}.`);
