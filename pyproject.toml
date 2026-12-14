@@ -42,6 +42,7 @@ dev = [
 source = "vcs"
 
 [tool.hatch.build.targets.sdist]
+exclude = ["*.so", "*.pyd"]
 include = [
     "/hatch_build.py",
     "/mpi4jax",
@@ -55,7 +56,7 @@ include = [
 [tool.hatch.build.targets.wheel]
 packages = ["mpi4jax"]
 dev-mode-dirs = ["."]
-exclude = ["*.cpp", "*.h"]
+exclude = ["*.cpp", "*.h", "*.so", "*.pyd"]
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 dependencies = ["mpi4py>=3.0.1", "nanobind>=2.0.0", "jax>=0.6.0"]
