@@ -105,19 +105,16 @@ that supplied the value.
 Match the communication on every rank
 +++++++++++++++++++++++++++++++++++++
 
-Use the same JAX transform on all participating ranks and keep the
-communication calls matched in both passes. If one rank skips a call
-that another rank expects, the other rank can hang waiting for it.
-A numerically zero tangent or cotangent is fine. A value that JAX sees
-as independent of the differentiated argument can cause it to omit
-communication in the derivative.
+Check the communication schedule for each pass. Apply the same JAX
+transform on all participating ranks and call its pullback the same
+number of times when it communicates. Point-to-point calls need matching
+peers and tags. Ranks in a collective need to issue the same collectives
+in the same order on their communicator.
 
-For example, rank 0 sends its scalar to rank 1, which uses it in its
-loss. Rank 1 passes its own differentiated argument as the receive
-buffer. Its contents are ignored, but using it as the buffer tells JAX
-to include the receive in the derivative. Replacing it with a constant
-such as ``jnp.zeros(())`` would drop that dependency and could leave
-rank 0 waiting for the cotangent.
+In this two-rank example, the forward pass sends the value from rank 0
+to rank 1. The backward pass sends its cotangent from rank 1 to rank 0.
+Rank 1 passes its differentiated argument ``x`` to ``recv`` as a template
+with the required shape and dtype. MPI ignores the template's contents.
 
 .. code-block:: python
 
@@ -140,9 +137,58 @@ rank 0 waiting for the cotangent.
     local_grad = jax.jit(jax.grad(loss))(jnp.array(1.0))
     print(f"rank {rank}: {local_grad}")  # rank 0: 2.0, rank 1: 0.0
 
-Run this script with ``mpirun -n 2 python send_grad.py``. The same
-dependency matters for a shape-only buffer on a non-root ``scatter``
-rank.
+Run this script with ``mpirun -n 2 python send_grad.py``. To reason about
+changes to this example, follow the value in the forward pass and the
+cotangent in the backward pass.
+
+- **Matching calls.** Rank 0 can return a constant local loss. Its
+  ``send(x, ...)`` still participates in AD, so it receives the
+  derivative of rank 1's loss. An explicit zero seed passed to an
+  already-traced pullback is also fine. The matching call carries zero.
+- **Missing derivative call.** Changing rank 1's template to
+  ``jnp.zeros_like(x)`` or ``jax.lax.stop_gradient(x)`` removes its
+  dependency on the differentiated argument. The forward receive still
+  runs. JAX skips its derivative rule, so rank 0's backward receive has
+  no matching send. The same issue can arise with a shape-only buffer
+  on a non-root ``scatter`` rank.
+- **Missing or mismatched calls across ranks.** Running a communicating
+  pullback only on rank 0 leaves its peers out of the backward pass.
+  Calling it twice on one rank and once on another leaves the second
+  call unmatched. The same applies to a backward collective if one rank
+  skips it or reaches a different collective first.
+
+JAX builds the derivative program from each rank's local argument
+dependencies. Dead-code elimination runs on calls that have already
+been staged. The forward MPI call is an ordered effect, so it is kept
+when its result is unused. A dead-code elimination rule cannot restore
+a derivative call that AD skipped. If the receive template must be
+constant, you can define a ``jax.custom_vjp`` for the enclosing function.
+Pass that function a differentiated argument on each participating rank
+and explicitly match the MPI calls in its backward rule.
+
+Debugging a hang
+~~~~~~~~~~~~~~~~
+
+#. Run the forward function alone and wait for it to finish with
+   ``jax.effects_barrier()`` on each rank. If it hangs, check the forward
+   schedule first. If it finishes, repeat with the differentiated function.
+#. Run with ``MPI4JAX_DEBUG=1`` and compare MPI calls across ranks. A call
+   that starts without a matching completion is a place to look.
+
+   .. code-block:: bash
+
+       MPI4JAX_DEBUG=1 mpirun -n 2 python send_grad.py
+
+   In this example, rank 0 waiting in ``MPI_Recv`` from rank 1 with tag 7
+   is waiting for the cotangent. More generally, check peers and tags,
+   then compare message sizes and dtypes. A send of two items paired
+   with a receive of one can indicate different batch sizes. For
+   collectives, check the order and communicator.
+#. If a call is missing, inspect the staged program on each rank without
+   executing it. For the example above, print
+   ``jax.make_jaxpr(jax.grad(loss))(jnp.array(1.0))``. Rank 0 should show
+   ``send_mpi`` followed by ``recv_mpi``, and rank 1 should show the
+   reverse. A constant template on rank 1 leaves only ``recv_mpi`` there.
 
 Collectives and reductions
 ++++++++++++++++++++++++++
@@ -248,9 +294,4 @@ per seed with the original message shape.
 
 The seed-count check uses the host communicator ``MPI.COMM_WORLD``,
 so every rank reports the same mismatch before JAX launches MPI calls
-on the duplicate communicator. For a hang, launch the script with
-``MPI4JAX_DEBUG=1`` and compare the last MPI calls printed on the ranks
-that are waiting. For example, a send of two elements paired with a
-receive of one element points to different batch sizes. The log also
-shows peers and tags, which helps identify a missing or misrouted
-message.
+on the duplicate communicator.
