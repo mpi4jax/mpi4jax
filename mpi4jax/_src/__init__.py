@@ -2,13 +2,8 @@
 # this calls MPI_Init and registers mpi4py's atexit handler
 from mpi4py import MPI
 
-# check version of JAX and jaxlib
-from .jax_compat import check_jax_version, has_reverse_participation
-
-check_jax_version()
-
 # this registers our custom XLA functions
-from . import xla_bridge  # noqa: E402
+from . import xla_bridge
 
 # register atexit handler to flush JAX buffers
 import atexit  # noqa: E402
@@ -37,8 +32,8 @@ from .collective_ops.scatter import scatter  # noqa: E402
 from .collective_ops.send import send  # noqa: E402
 from .collective_ops.sendrecv import sendrecv  # noqa: E402
 
+from .jax_compat import has_reverse_participation  # noqa: E402
 from .utils import has_cuda_support, has_sycl_support  # noqa: E402
-
 
 # The reverse-mode extension uses private rules specific to this JAX release.
 if has_reverse_participation:
@@ -47,10 +42,8 @@ if has_reverse_participation:
     register_reverse_ad()
     del register_reverse_ad
 
-del has_reverse_participation
-
 # sanitize namespace
-del check_jax_version, xla_bridge, MPI, atexit, flush
+del xla_bridge, MPI, atexit, flush, has_reverse_participation
 
 __all__ = [
     "allgather",
