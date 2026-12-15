@@ -4,9 +4,6 @@
 
 .. readme-content
 
-mpi4jax
-=======
-
 |JOSS paper| |PyPI Version| |Conda Version| |Tests| |codecov| |Documentation Status|
 
 ``mpi4jax`` enables zero-copy, multi-host communication of `JAX <https://jax.readthedocs.io/>`_ arrays, even from jitted code and from GPU memory.
