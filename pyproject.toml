@@ -14,7 +14,6 @@ authors = [{name = "Filippo Vicentini", email = "filippovicentini@gmail.com"}]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: C++",
-    "Development Status :: 3 - Alpha",
     "Environment :: GPU :: NVIDIA CUDA",
     "Intended Audience :: Science/Research",
     "Operating System :: MacOS :: MacOS X",
