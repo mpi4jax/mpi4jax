@@ -130,3 +130,11 @@ Installation with Intel GPU/XPU support
   To leverage this, you also need to rebuild `mpi4py <https://mpi4py.readthedocs.io/en/stable/install.html>`__ to ensure it is linked to the XPU/GPU aware MPI implementation.
 
 An example setup is found in the `mpi4jax test suite <https://github.com/mpi4jax/mpi4jax/tree/main/.github/workflows/build-xpu-ext.yml>`__.
+
+If oneAPI is installed and you only need CPU or CUDA support, set
+:envvar:`MPI4JAX_BUILD_SYCL` to ``0`` to skip the XPU extension when building
+from source.
+
+.. code:: bash
+
+   $ MPI4JAX_BUILD_SYCL=0 python -m pip install --no-binary=mpi4jax mpi4jax

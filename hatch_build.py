@@ -320,6 +320,9 @@ def get_extensions(mpi_abi_includes):
     else:
         print_warning("CUDA path not found", "(GPU extensions will not be built)")
 
+    if os.environ.get("MPI4JAX_BUILD_SYCL") == "0":
+        return extensions
+
     sycl_info = get_sycl_info()
     if sycl_info["compile"] and sycl_info["libdirs"]:
         extensions.append(
