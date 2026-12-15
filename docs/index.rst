@@ -15,6 +15,7 @@
    sharp-bits
    api
    developers
+   Release notes <https://github.com/mpi4jax/mpi4jax/releases>
 
 Indices and tables
 ------------------

@@ -24,7 +24,7 @@ Apart from ``mpi4jax``, you will need some additional requirements to run the de
 
 .. code:: bash
 
-    $ pip install matploblib tqdm
+    $ pip install matplotlib tqdm
 
 Then, you can run it like this:
 
@@ -45,6 +45,13 @@ Benchmarks
 ----------
 
 Using the shallow water solver, we can observe how the performance behaves when we increase the number of MPI processes or switch to GPUs. Here we show some benchmark results on a machine with 2x Intel Xeon E5-2650 v4 CPUs and 2x NVIDIA Tesla P100 GPUs.
+
+The example accepts 1, 2, 4, 6, 8, or 16 MPI ranks and uses a fixed global
+grid, so the benchmark measures strong scaling. To study weak scaling, change
+the grid size as you add ranks so that each rank keeps the same amount of work.
+The GPU setup selects a device by global MPI rank, which assumes a single node.
+For a multi-node GPU run, adapt device selection to your launcher's rank and
+GPU assignment on each node.
 
 .. note::
 
