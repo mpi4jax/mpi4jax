@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="156" viewBox="0 0 156 156" role="img" aria-labelledby="title">
+  <title id="title">mpi4jax mark</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #F7EAF1; }
+    }
+  </style>
+  <g transform="translate(14 18)">
+    <path class="ink" fill="#331D31" d="M 0,85 V 47 A 47,47 0 0 1 47,0 H 100 V 38 H 46 V 72 H 19 V 85 Z"/>
+    <path fill="#D74330" d="M 0,85 V 47 A 47,47 0 0 1 47,0 H 100 V 38 H 46 V 72 H 19 V 85 Z" transform="rotate(180 64 60)"/>
+    <rect fill="#D74330" x="54.5" y="50.5" width="19" height="19" rx="1"/>
+  </g>
+</svg>

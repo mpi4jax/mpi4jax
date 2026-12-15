@@ -1,3 +1,9 @@
+.. image:: docs/_static/mpi4jax-logo.svg
+   :alt: mpi4jax logo
+   :width: 320px
+
+.. readme-content
+
 mpi4jax
 =======
 
