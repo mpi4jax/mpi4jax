@@ -38,6 +38,17 @@ Set ``MPI4JAX_USE_CUDA_MPI=0`` to force host staging. If your MPI library suppor
 CUDA buffers and does not expose a capability query, set
 ``MPI4JAX_USE_CUDA_MPI=1`` to pass device buffers directly.
 
+To see which MPI library mpi4py loaded and which CUDA buffer mode mpi4jax would
+select, run this command in the same environment as your MPI job.
+
+.. code:: bash
+
+   python -m mpi4jax.diagnostics
+
+The report includes the MPI library's CUDA, HIP, and Level Zero capabilities.
+``unknown`` means the diagnostic could not get a result from the library.
+The command queries capabilities without transferring GPU buffers.
+
 If Intel MPI reports a CUDA IPC error such as ``cuIpcGetMemHandle``, set
 ``I_MPI_OFFLOAD_IPC=0`` before launching MPI. This disables Intel MPI's
 intra-node GPU IPC transport.

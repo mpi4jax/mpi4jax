@@ -5,6 +5,8 @@ from threading import Lock
 
 from mpi4py import MPI
 
+from .mpi_capabilities import query_cuda_support
+
 # global variables to keep track of state
 _cuda_mpi_setup_done = False
 _cuda_mpi_setup_lock = Lock()
@@ -39,21 +41,16 @@ def _is_falsy(str_val):
     return str_val.lower() in ("false", "0", "off")
 
 
-def _mpi_supports_cuda():
-    from ctypes import CDLL, c_int
+def cuda_mpi_policy(report_cuda_support):
+    override = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
+    enabled = _is_truthy(override)
+    if enabled or _is_falsy(override):
+        return enabled, f"MPI4JAX_USE_CUDA_MPI={override}"
 
-    if not MPI.Is_initialized() or MPI.Is_finalized():
-        return False
-
-    try:
-        # Use the MPI library in mpi4py's loader scope.
-        query = CDLL(MPI.__file__).MPIX_Query_cuda_support
-    except (OSError, AttributeError):
-        return False
-
-    query.argtypes = []
-    query.restype = c_int
-    return query() == 1
+    supported = report_cuda_support()
+    if supported is None:
+        return False, "MPIX_Query_cuda_support unavailable"
+    return supported, "MPIX_Query_cuda_support"
 
 
 def setup_cuda_mpi():
@@ -63,14 +60,7 @@ def setup_cuda_mpi():
         if _cuda_mpi_setup_done:
             return
 
-        cuda_mpi_override = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
-
-        if _is_truthy(cuda_mpi_override):
-            has_cuda_mpi = True
-        elif _is_falsy(cuda_mpi_override):
-            has_cuda_mpi = False
-        else:
-            has_cuda_mpi = _mpi_supports_cuda()
+        has_cuda_mpi, _ = cuda_mpi_policy(query_cuda_support)
 
         from .xla_bridge import mpi_xla_bridge_cuda
 
