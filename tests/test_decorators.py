@@ -43,6 +43,7 @@ def test_ensure_xpu_ext(monkeypatch):
 @pytest.mark.parametrize(
     ("override", "supported", "vendor", "ipc", "stage_on_host", "expect_warning"),
     [
+        (None, None, "Open MPI", None, True, False),
         (None, False, "Open MPI", None, True, False),
         (None, True, "Open MPI", None, False, False),
         (None, True, "Intel MPI", None, False, True),
@@ -74,7 +75,7 @@ def test_cuda_mpi_setup(
 
     copy_modes = []
     monkeypatch.setattr(decorators, "_cuda_mpi_setup_done", False)
-    monkeypatch.setattr(decorators, "_mpi_supports_cuda", query)
+    monkeypatch.setattr(decorators, "query_cuda_support", query)
     monkeypatch.setattr(decorators.MPI, "get_vendor", lambda: (vendor, ()))
     monkeypatch.setattr(
         xla_bridge,
