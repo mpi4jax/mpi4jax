@@ -62,6 +62,27 @@ usually sufficient to specify the ``MPICC`` environment variable *before* instal
    In doubt, please refer to `the mpi4py documentation <https://mpi4py.readthedocs.io/en/stable/install.html>`_.
 
 
+Native Windows installation
+---------------------------
+
+The native Windows build supports x64 CPU execution with
+`Microsoft MPI <https://learn.microsoft.com/en-us/message-passing-interface/microsoft-mpi>`_.
+Install both the MS-MPI runtime and SDK, plus the
+`Microsoft C++ Build Tools <https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line>`_
+with the Desktop development with C++ workload.
+
+From an x64 Developer PowerShell, check that ``mpiexec`` is on ``PATH`` and
+that :envvar:`MSMPI_INC` and :envvar:`MSMPI_LIB64` point to the SDK's include
+and x64 library directories. With x64 Python active, build from the mpi4jax
+source checkout. Then verify that both ranks can import it.
+
+.. code:: powershell
+
+   python -m pip install setuptools wheel mpi4py nanobind 'jax[cpu]'
+   python -m pip install . --no-build-isolation
+   mpiexec -n 2 python -c "from mpi4py import MPI; import mpi4jax; print(MPI.COMM_WORLD.Get_rank())"
+
+
 Installation with NVIDIA GPU support (CUDA)
 -------------------------------------------
 
