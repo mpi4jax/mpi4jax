@@ -112,3 +112,4 @@ batching.primitive_batchers[mpi_barrier_p] = mpi_barrier_batch_eval
 register_lowering(mpi_barrier_p, mpi_barrier_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_barrier_p, mpi_barrier_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_barrier_p, mpi_barrier_xla_encode_xpu, platform="xpu")
+register_lowering(mpi_barrier_p, mpi_barrier_xla_encode_xpu, platform="oneapi")
