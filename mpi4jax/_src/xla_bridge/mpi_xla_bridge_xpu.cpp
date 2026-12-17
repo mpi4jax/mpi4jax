@@ -186,19 +186,6 @@ ffi::Error mpi_allreduce_ffi_xpu_impl(
     MPI_Type_size(dtype, &dtype_size);
     size_t count = static_cast<size_t>(dtype_size) * nitems;
 
-    if (getenv("MPI4JAX_DEBUG_XPU")) {
-        int rank = -1; MPI_Comm_rank(comm, &rank);
-        std::cerr << "r" << rank << " q=" << (void*)q
-                  << " send=" << send_data << " recv=" << recv_data
-                  << " bytes=" << count << std::endl;
-        try {
-            auto ty = sycl::get_pointer_type(send_data, q ? q->get_context() : sycl::context(sycl::device(sycl::default_selector_v)));
-            std::cerr << "r" << rank << " send ptr type=" << (int)ty << std::endl;
-        } catch (const std::exception& e) {
-            std::cerr << "r" << rank << " get_pointer_type threw: " << e.what() << std::endl;
-        }
-        std::cerr.flush();
-    }
     XpuStage _st(q);
     void* host_send = std::malloc(count);
     void* host_recv = std::malloc(count);
