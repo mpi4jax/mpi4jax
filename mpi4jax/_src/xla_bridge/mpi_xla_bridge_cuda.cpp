@@ -338,10 +338,7 @@ ffi::Error mpi_bcast_ffi_cuda_impl(
             mpi_bcast(in_data, static_cast<int>(nitems), dtype, static_cast<int>(root), comm,
                       CUDA_DEVICE_TAG);
         } else {
-            // Non-root: copy input to output first, then receive in output
-            int dtype_size;
-            MPI_Type_size(dtype, &dtype_size);
-            std::memcpy(out_data, in_data, static_cast<size_t>(nitems) * dtype_size);
+            // Non-root: receive directly into output buffer
             mpi_bcast(out_data, static_cast<int>(nitems), dtype, static_cast<int>(root), comm,
                       CUDA_DEVICE_TAG);
         }
