@@ -163,14 +163,12 @@ if HAS_CUDA_EXT:
                 platform="CUDA",
             )
 
-# JAX's Intel PJRT plugin registers its custom-call handler under ONEAPI.
-# Keep the SYCL registration for backends that use that key.
+# Register FFI targets for XPU (Intel oneAPI PJRT plugin)
 if HAS_XPU_EXT:
     for name in _ffi_primitives:
         if name in mpi_xla_bridge_xpu.ffi_targets:
-            for platform in ("SYCL", "ONEAPI"):
-                register_custom_call_target(
-                    f"{name}_ffi",
-                    mpi_xla_bridge_xpu.ffi_targets[name],
-                    platform=platform,
-                )
+            register_custom_call_target(
+                f"{name}_ffi",
+                mpi_xla_bridge_xpu.ffi_targets[name],
+                platform="ONEAPI",
+            )

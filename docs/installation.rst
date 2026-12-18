@@ -124,13 +124,13 @@ If this is a bottleneck in your application, you can build MPI with CUDA support
 Installation with Intel GPU/XPU support
 ---------------------------------------
 
-``mpi4jax`` supports communication of JAX arrays stored in Intel GPU/XPU memory, via JAX's ``xpu`` backend.
+``mpi4jax`` supports communication of JAX arrays stored in Intel GPU/XPU memory, via JAX's ``oneapi`` backend.
 
 **Requirements:**
 
-- `Intel extension for OpenXLA <https://github.com/intel/intel-extension-for-openxla>`__ at least in version 0.3.0.
+- JAX with the Intel oneAPI PJRT plugin, installed via ``pip install "jax[oneapi]"``.
 - SYCL headers and libraries, which come as part of the `Intel oneAPI Base Toolkit <https://www.intel.com/content/www/us/en/developer/tools/oneapi/ai-analytics-toolkit.html>`__.
-- Optionally, `Intel MPI <https://software.intel.com/content/www/us/en/develop/tools/oneapi/components/mpi-library.html>`__ with Intel XPU/GPU support.
-  To leverage this, you also need to rebuild `mpi4py <https://mpi4py.readthedocs.io/en/stable/install.html>`__ to ensure it is linked to the XPU/GPU aware MPI implementation.
+
+On Intel GPUs, ``mpi4jax`` copies data through host memory before passing it to MPI, so it does not require a GPU-aware MPI library.
 
 An example setup is found in the `mpi4jax test suite <https://github.com/mpi4jax/mpi4jax/tree/main/.github/workflows/build-xpu-ext.yml>`__.
