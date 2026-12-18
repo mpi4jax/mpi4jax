@@ -170,4 +170,4 @@ ad.primitive_transposes[mpi_allreduce_p] = mpi_allreduce_transpose_rule
 # assign to the primitive the correct encoder
 register_lowering(mpi_allreduce_p, mpi_allreduce_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_allreduce_p, mpi_allreduce_xla_encode_cuda, platform="cuda")
-register_lowering(mpi_allreduce_p, mpi_allreduce_xla_encode_xpu, platform="xpu")
+register_lowering(mpi_allreduce_p, mpi_allreduce_xla_encode_xpu, platform="oneapi")
