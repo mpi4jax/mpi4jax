@@ -2,7 +2,7 @@
 // This module provides C++ FFI-based GPU primitives for all MPI operations on Intel XPU
 //
 // Uses shared code from mpi_ops_common.h for MPI wrappers and utilities.
-// XPU-specific code handles copy-to-host mode (always enabled as Intel GPU-aware MPI is less common).
+// XPU-specific code handles COPY_TO_HOST mode for non-GPU-aware MPI.
 
 #include <sycl/sycl.hpp>
 
@@ -16,7 +16,7 @@ namespace mpi4jax {
 // ============================================================================
 // Global configuration
 // ============================================================================
-static bool COPY_TO_HOST = true;  // XPU always uses copy-to-host by default
+static bool COPY_TO_HOST = true;
 
 void set_copy_to_host(bool enable) {
     COPY_TO_HOST = enable;
@@ -71,8 +71,7 @@ static void checked_sycl_queue_wait(sycl::queue* queue, MPI_Comm comm) {
 }
 
 // ============================================================================
-// XPU-specific FFI handlers
-// For XPU we always use copy-to-host as GPU-aware MPI is less common
+// XPU-specific FFI handlers (with COPY_TO_HOST support)
 // These call the shared MPI wrappers from mpi_ops_common.h
 // ============================================================================
 
@@ -120,28 +119,34 @@ ffi::Error mpi_allgather_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    // For XPU we always copy to host
-    int sendtype_size, recvtype_size, comm_size;
-    MPI_Type_size(sendtype, &sendtype_size);
-    MPI_Type_size(recvtype, &recvtype_size);
-    MPI_Comm_size(comm, &comm_size);
+    if (COPY_TO_HOST) {
+        int sendtype_size, recvtype_size, comm_size;
+        MPI_Type_size(sendtype, &sendtype_size);
+        MPI_Type_size(recvtype, &recvtype_size);
+        MPI_Comm_size(comm, &comm_size);
 
-    size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount;
-    size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount * comm_size;
+        size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount;
+        size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount * comm_size;
 
-    void* host_send = checked_malloc(sendbytes, comm);
-    void* host_recv = checked_malloc(recvbytes, comm);
+        void* host_send = checked_malloc(sendbytes, comm);
+        void* host_recv = checked_malloc(recvbytes, comm);
 
-    checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
+        checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
 
-    mpi_allgather(host_send, static_cast<int>(sendcount), sendtype,
-                  host_recv, static_cast<int>(recvcount), recvtype, comm,
-                  XPU_DEVICE_TAG);
+        mpi_allgather(host_send, static_cast<int>(sendcount), sendtype,
+                      host_recv, static_cast<int>(recvcount), recvtype, comm,
+                      XPU_DEVICE_TAG);
 
-    checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
+        checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
 
-    std::free(host_send);
-    std::free(host_recv);
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_allgather(send_data, static_cast<int>(sendcount), sendtype,
+                      recv_data, static_cast<int>(recvcount), recvtype, comm,
+                      XPU_DEVICE_TAG);
+    }
 
     return ffi::Error::Success();
 }
@@ -181,22 +186,28 @@ ffi::Error mpi_allreduce_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    int dtype_size;
-    MPI_Type_size(dtype, &dtype_size);
-    size_t count = static_cast<size_t>(dtype_size) * nitems;
+    if (COPY_TO_HOST) {
+        int dtype_size;
+        MPI_Type_size(dtype, &dtype_size);
+        size_t count = static_cast<size_t>(dtype_size) * nitems;
 
-    void* host_send = checked_malloc(count, comm);
-    void* host_recv = checked_malloc(count, comm);
+        void* host_send = checked_malloc(count, comm);
+        void* host_recv = checked_malloc(count, comm);
 
-    checked_sycl_memcpy(host_send, send_data, count, queue, comm);
+        checked_sycl_memcpy(host_send, send_data, count, queue, comm);
 
-    mpi_allreduce(host_send, host_recv, static_cast<int>(nitems), dtype, op, comm,
-                  XPU_DEVICE_TAG);
+        mpi_allreduce(host_send, host_recv, static_cast<int>(nitems), dtype, op, comm,
+                      XPU_DEVICE_TAG);
 
-    checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
+        checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
 
-    std::free(host_send);
-    std::free(host_recv);
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_allreduce(send_data, recv_data, static_cast<int>(nitems), dtype, op, comm,
+                      XPU_DEVICE_TAG);
+    }
 
     return ffi::Error::Success();
 }
@@ -236,27 +247,34 @@ ffi::Error mpi_alltoall_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    int sendtype_size, recvtype_size, comm_size;
-    MPI_Type_size(sendtype, &sendtype_size);
-    MPI_Type_size(recvtype, &recvtype_size);
-    MPI_Comm_size(comm, &comm_size);
+    if (COPY_TO_HOST) {
+        int sendtype_size, recvtype_size, comm_size;
+        MPI_Type_size(sendtype, &sendtype_size);
+        MPI_Type_size(recvtype, &recvtype_size);
+        MPI_Comm_size(comm, &comm_size);
 
-    size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount * comm_size;
-    size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount * comm_size;
+        size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount * comm_size;
+        size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount * comm_size;
 
-    void* host_send = checked_malloc(sendbytes, comm);
-    void* host_recv = checked_malloc(recvbytes, comm);
+        void* host_send = checked_malloc(sendbytes, comm);
+        void* host_recv = checked_malloc(recvbytes, comm);
 
-    checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
+        checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
 
-    mpi_alltoall(host_send, static_cast<int>(sendcount), sendtype,
-                 host_recv, static_cast<int>(recvcount), recvtype, comm,
-                 XPU_DEVICE_TAG);
+        mpi_alltoall(host_send, static_cast<int>(sendcount), sendtype,
+                     host_recv, static_cast<int>(recvcount), recvtype, comm,
+                     XPU_DEVICE_TAG);
 
-    checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
+        checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
 
-    std::free(host_send);
-    std::free(host_recv);
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_alltoall(send_data, static_cast<int>(sendcount), sendtype,
+                     recv_data, static_cast<int>(recvcount), recvtype, comm,
+                     XPU_DEVICE_TAG);
+    }
 
     return ffi::Error::Success();
 }
@@ -298,24 +316,32 @@ ffi::Error mpi_bcast_ffi_xpu_impl(
     void* in_data = buf.untyped_data();
     void* out_data = out->untyped_data();
 
-    int dtype_size;
-    MPI_Type_size(dtype, &dtype_size);
-    size_t count = static_cast<size_t>(dtype_size) * nitems;
+    if (COPY_TO_HOST) {
+        int dtype_size;
+        MPI_Type_size(dtype, &dtype_size);
+        size_t count = static_cast<size_t>(dtype_size) * nitems;
 
-    void* host_buf = checked_malloc(count, comm);
+        void* host_buf = checked_malloc(count, comm);
 
-    if (rank == static_cast<int>(root)) {
-        checked_sycl_memcpy(host_buf, in_data, count, queue, comm);
+        if (rank == static_cast<int>(root)) {
+            checked_sycl_memcpy(host_buf, in_data, count, queue, comm);
+        }
+
+        mpi_bcast(host_buf, static_cast<int>(nitems), dtype, static_cast<int>(root), comm,
+                  XPU_DEVICE_TAG);
+
+        if (rank != static_cast<int>(root)) {
+            checked_sycl_memcpy(out_data, host_buf, count, queue, comm);
+        }
+
+        std::free(host_buf);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        // The root sends from its input buffer, all other ranks receive into their output buffer
+        void* bcast_buf = (rank == static_cast<int>(root)) ? in_data : out_data;
+        mpi_bcast(bcast_buf, static_cast<int>(nitems), dtype, static_cast<int>(root), comm,
+                  XPU_DEVICE_TAG);
     }
-
-    mpi_bcast(host_buf, static_cast<int>(nitems), dtype, static_cast<int>(root), comm,
-              XPU_DEVICE_TAG);
-
-    if (rank != static_cast<int>(root)) {
-        checked_sycl_memcpy(out_data, host_buf, count, queue, comm);
-    }
-
-    std::free(host_buf);
 
     return ffi::Error::Success();
 }
@@ -360,31 +386,38 @@ ffi::Error mpi_gather_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    int sendtype_size, recvtype_size;
-    MPI_Type_size(sendtype, &sendtype_size);
-    MPI_Type_size(recvtype, &recvtype_size);
+    if (COPY_TO_HOST) {
+        int sendtype_size, recvtype_size;
+        MPI_Type_size(sendtype, &sendtype_size);
+        MPI_Type_size(recvtype, &recvtype_size);
 
-    size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount;
-    size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount;
-    if (rank == static_cast<int>(root)) {
-        recvbytes *= comm_size;
+        size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount;
+        size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount;
+        if (rank == static_cast<int>(root)) {
+            recvbytes *= comm_size;
+        }
+
+        void* host_send = checked_malloc(sendbytes, comm);
+        void* host_recv = checked_malloc(recvbytes, comm);
+
+        checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
+
+        mpi_gather(host_send, static_cast<int>(sendcount), sendtype,
+                   host_recv, static_cast<int>(recvcount), recvtype,
+                   static_cast<int>(root), comm, XPU_DEVICE_TAG);
+
+        if (rank == static_cast<int>(root)) {
+            checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
+        }
+
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_gather(send_data, static_cast<int>(sendcount), sendtype,
+                   recv_data, static_cast<int>(recvcount), recvtype,
+                   static_cast<int>(root), comm, XPU_DEVICE_TAG);
     }
-
-    void* host_send = checked_malloc(sendbytes, comm);
-    void* host_recv = checked_malloc(recvbytes, comm);
-
-    checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
-
-    mpi_gather(host_send, static_cast<int>(sendcount), sendtype,
-               host_recv, static_cast<int>(recvcount), recvtype,
-               static_cast<int>(root), comm, XPU_DEVICE_TAG);
-
-    if (rank == static_cast<int>(root)) {
-        checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
-    }
-
-    std::free(host_send);
-    std::free(host_recv);
 
     return ffi::Error::Success();
 }
@@ -431,29 +464,36 @@ ffi::Error mpi_scatter_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    int sendtype_size, recvtype_size;
-    MPI_Type_size(sendtype, &sendtype_size);
-    MPI_Type_size(recvtype, &recvtype_size);
+    if (COPY_TO_HOST) {
+        int sendtype_size, recvtype_size;
+        MPI_Type_size(sendtype, &sendtype_size);
+        MPI_Type_size(recvtype, &recvtype_size);
 
-    size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount;
-    if (rank == static_cast<int>(root)) {
-        sendbytes *= comm_size;
+        size_t sendbytes = static_cast<size_t>(sendtype_size) * sendcount;
+        if (rank == static_cast<int>(root)) {
+            sendbytes *= comm_size;
+        }
+        size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount;
+
+        void* host_send = checked_malloc(sendbytes, comm);
+        void* host_recv = checked_malloc(recvbytes, comm);
+
+        checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
+
+        mpi_scatter(host_send, static_cast<int>(sendcount), sendtype,
+                    host_recv, static_cast<int>(recvcount), recvtype,
+                    static_cast<int>(root), comm, XPU_DEVICE_TAG);
+
+        checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
+
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_scatter(send_data, static_cast<int>(sendcount), sendtype,
+                    recv_data, static_cast<int>(recvcount), recvtype,
+                    static_cast<int>(root), comm, XPU_DEVICE_TAG);
     }
-    size_t recvbytes = static_cast<size_t>(recvtype_size) * recvcount;
-
-    void* host_send = checked_malloc(sendbytes, comm);
-    void* host_recv = checked_malloc(recvbytes, comm);
-
-    checked_sycl_memcpy(host_send, send_data, sendbytes, queue, comm);
-
-    mpi_scatter(host_send, static_cast<int>(sendcount), sendtype,
-                host_recv, static_cast<int>(recvcount), recvtype,
-                static_cast<int>(root), comm, XPU_DEVICE_TAG);
-
-    checked_sycl_memcpy(recv_data, host_recv, recvbytes, queue, comm);
-
-    std::free(host_send);
-    std::free(host_recv);
 
     return ffi::Error::Success();
 }
@@ -498,24 +538,30 @@ ffi::Error mpi_reduce_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    int dtype_size;
-    MPI_Type_size(dtype, &dtype_size);
-    size_t count = static_cast<size_t>(dtype_size) * nitems;
+    if (COPY_TO_HOST) {
+        int dtype_size;
+        MPI_Type_size(dtype, &dtype_size);
+        size_t count = static_cast<size_t>(dtype_size) * nitems;
 
-    void* host_send = checked_malloc(count, comm);
-    void* host_recv = checked_malloc(count, comm);
+        void* host_send = checked_malloc(count, comm);
+        void* host_recv = checked_malloc(count, comm);
 
-    checked_sycl_memcpy(host_send, send_data, count, queue, comm);
+        checked_sycl_memcpy(host_send, send_data, count, queue, comm);
 
-    mpi_reduce(host_send, host_recv, static_cast<int>(nitems), dtype, op,
-               static_cast<int>(root), comm, XPU_DEVICE_TAG);
+        mpi_reduce(host_send, host_recv, static_cast<int>(nitems), dtype, op,
+                   static_cast<int>(root), comm, XPU_DEVICE_TAG);
 
-    if (rank == static_cast<int>(root)) {
-        checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
+        if (rank == static_cast<int>(root)) {
+            checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
+        }
+
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_reduce(send_data, recv_data, static_cast<int>(nitems), dtype, op,
+                   static_cast<int>(root), comm, XPU_DEVICE_TAG);
     }
-
-    std::free(host_send);
-    std::free(host_recv);
 
     return ffi::Error::Success();
 }
@@ -555,22 +601,28 @@ ffi::Error mpi_scan_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    int dtype_size;
-    MPI_Type_size(dtype, &dtype_size);
-    size_t count = static_cast<size_t>(dtype_size) * nitems;
+    if (COPY_TO_HOST) {
+        int dtype_size;
+        MPI_Type_size(dtype, &dtype_size);
+        size_t count = static_cast<size_t>(dtype_size) * nitems;
 
-    void* host_send = checked_malloc(count, comm);
-    void* host_recv = checked_malloc(count, comm);
+        void* host_send = checked_malloc(count, comm);
+        void* host_recv = checked_malloc(count, comm);
 
-    checked_sycl_memcpy(host_send, send_data, count, queue, comm);
+        checked_sycl_memcpy(host_send, send_data, count, queue, comm);
 
-    mpi_scan(host_send, host_recv, static_cast<int>(nitems), dtype, op, comm,
-             XPU_DEVICE_TAG);
+        mpi_scan(host_send, host_recv, static_cast<int>(nitems), dtype, op, comm,
+                 XPU_DEVICE_TAG);
 
-    checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
+        checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
 
-    std::free(host_send);
-    std::free(host_recv);
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_scan(send_data, recv_data, static_cast<int>(nitems), dtype, op, comm,
+                 XPU_DEVICE_TAG);
+    }
 
     return ffi::Error::Success();
 }
@@ -607,19 +659,26 @@ ffi::Error mpi_send_ffi_xpu_impl(
 
     void* send_data = sendbuf.untyped_data();
 
-    int dtype_size;
-    MPI_Type_size(dtype, &dtype_size);
-    size_t count = static_cast<size_t>(dtype_size) * nitems;
+    if (COPY_TO_HOST) {
+        int dtype_size;
+        MPI_Type_size(dtype, &dtype_size);
+        size_t count = static_cast<size_t>(dtype_size) * nitems;
 
-    void* host_send = checked_malloc(count, comm);
+        void* host_send = checked_malloc(count, comm);
 
-    checked_sycl_memcpy(host_send, send_data, count, queue, comm);
+        checked_sycl_memcpy(host_send, send_data, count, queue, comm);
 
-    mpi_send(host_send, static_cast<int>(nitems), dtype,
-             static_cast<int>(dest), static_cast<int>(tag), comm,
-             XPU_DEVICE_TAG);
+        mpi_send(host_send, static_cast<int>(nitems), dtype,
+                 static_cast<int>(dest), static_cast<int>(tag), comm,
+                 XPU_DEVICE_TAG);
 
-    std::free(host_send);
+        std::free(host_send);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_send(send_data, static_cast<int>(nitems), dtype,
+                 static_cast<int>(dest), static_cast<int>(tag), comm,
+                 XPU_DEVICE_TAG);
+    }
 
     return ffi::Error::Success();
 }
@@ -658,19 +717,26 @@ ffi::Error mpi_recv_ffi_xpu_impl(
 
     void* recv_data = recvbuf->untyped_data();
 
-    int dtype_size;
-    MPI_Type_size(dtype, &dtype_size);
-    size_t count = static_cast<size_t>(dtype_size) * nitems;
+    if (COPY_TO_HOST) {
+        int dtype_size;
+        MPI_Type_size(dtype, &dtype_size);
+        size_t count = static_cast<size_t>(dtype_size) * nitems;
 
-    void* host_recv = checked_malloc(count, comm);
+        void* host_recv = checked_malloc(count, comm);
 
-    mpi_recv(host_recv, static_cast<int>(nitems), dtype,
-             static_cast<int>(source), static_cast<int>(tag), comm, status,
-             XPU_DEVICE_TAG);
+        mpi_recv(host_recv, static_cast<int>(nitems), dtype,
+                 static_cast<int>(source), static_cast<int>(tag), comm, status,
+                 XPU_DEVICE_TAG);
 
-    checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
+        checked_sycl_memcpy(recv_data, host_recv, count, queue, comm);
 
-    std::free(host_recv);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_recv(recv_data, static_cast<int>(nitems), dtype,
+                 static_cast<int>(source), static_cast<int>(tag), comm, status,
+                 XPU_DEVICE_TAG);
+    }
 
     return ffi::Error::Success();
 }
@@ -717,30 +783,41 @@ ffi::Error mpi_sendrecv_ffi_xpu_impl(
     void* send_data = sendbuf.untyped_data();
     void* recv_data = recvbuf->untyped_data();
 
-    int send_dtype_size, recv_dtype_size;
-    MPI_Type_size(sendtype, &send_dtype_size);
-    MPI_Type_size(recvtype, &recv_dtype_size);
+    if (COPY_TO_HOST) {
+        int send_dtype_size, recv_dtype_size;
+        MPI_Type_size(sendtype, &send_dtype_size);
+        MPI_Type_size(recvtype, &recv_dtype_size);
 
-    size_t bytes_send = static_cast<size_t>(send_dtype_size) * sendcount;
-    size_t bytes_recv = static_cast<size_t>(recv_dtype_size) * recvcount;
+        size_t bytes_send = static_cast<size_t>(send_dtype_size) * sendcount;
+        size_t bytes_recv = static_cast<size_t>(recv_dtype_size) * recvcount;
 
-    void* host_send = checked_malloc(bytes_send, comm);
-    void* host_recv = checked_malloc(bytes_recv, comm);
+        void* host_send = checked_malloc(bytes_send, comm);
+        void* host_recv = checked_malloc(bytes_recv, comm);
 
-    checked_sycl_memcpy(host_send, send_data, bytes_send, queue, comm);
+        checked_sycl_memcpy(host_send, send_data, bytes_send, queue, comm);
 
-    mpi_sendrecv(
-        host_send, static_cast<int>(sendcount), sendtype,
-        static_cast<int>(dest), static_cast<int>(sendtag),
-        host_recv, static_cast<int>(recvcount), recvtype,
-        static_cast<int>(source), static_cast<int>(recvtag),
-        comm, status, XPU_DEVICE_TAG
-    );
+        mpi_sendrecv(
+            host_send, static_cast<int>(sendcount), sendtype,
+            static_cast<int>(dest), static_cast<int>(sendtag),
+            host_recv, static_cast<int>(recvcount), recvtype,
+            static_cast<int>(source), static_cast<int>(recvtag),
+            comm, status, XPU_DEVICE_TAG
+        );
 
-    checked_sycl_memcpy(recv_data, host_recv, bytes_recv, queue, comm);
+        checked_sycl_memcpy(recv_data, host_recv, bytes_recv, queue, comm);
 
-    std::free(host_send);
-    std::free(host_recv);
+        std::free(host_send);
+        std::free(host_recv);
+    } else {
+        checked_sycl_queue_wait(queue, comm);
+        mpi_sendrecv(
+            send_data, static_cast<int>(sendcount), sendtype,
+            static_cast<int>(dest), static_cast<int>(sendtag),
+            recv_data, static_cast<int>(recvcount), recvtype,
+            static_cast<int>(source), static_cast<int>(recvtag),
+            comm, status, XPU_DEVICE_TAG
+        );
+    }
 
     return ffi::Error::Success();
 }
@@ -777,7 +854,7 @@ NB_MODULE(mpi_xla_bridge_xpu, m) {
 
     // Copy-to-host mode control
     m.def("set_copy_to_host", &set_copy_to_host,
-          "Enable or disable copy-to-host mode (always enabled for XPU currently)",
+          "Enable or disable copy-to-host mode for non-GPU-aware MPI",
           nb::arg("enable"));
     m.def("get_copy_to_host", &get_copy_to_host, "Get current copy-to-host state");
 

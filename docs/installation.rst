@@ -131,6 +131,10 @@ Installation with Intel GPU/XPU support
 - JAX with the Intel oneAPI PJRT plugin, installed via ``pip install "jax[oneapi]"``.
 - SYCL headers and libraries, which come as part of the `Intel oneAPI Base Toolkit <https://www.intel.com/content/www/us/en/developer/tools/oneapi/ai-analytics-toolkit.html>`__.
 
-On Intel GPUs, ``mpi4jax`` copies data through host memory before passing it to MPI, so it does not require a GPU-aware MPI library.
+By default, ``mpi4jax`` copies data through host memory before passing it to MPI, so it does not require a GPU-aware MPI library.
+
+.. seealso::
+
+   Read :ref:`here <xpu-usage>` on how to use zero-copy XPU communication after installation.
 
 An example setup is found in the `mpi4jax test suite <https://github.com/mpi4jax/mpi4jax/tree/main/.github/workflows/build-xpu-ext.yml>`__.
