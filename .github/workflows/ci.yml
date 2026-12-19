@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-cuda-ext:
+    uses: ./.github/workflows/build-cuda-ext.yml
+
+  build-docs:
+    uses: ./.github/workflows/build-docs.yml
+
+  build-xpu-ext:
+    uses: ./.github/workflows/build-xpu-ext.yml
+
+  coverage:
+    uses: ./.github/workflows/covecov-coverage.yml
+
+  mpi-tests:
+    uses: ./.github/workflows/mpi-tests.yml
+
+  pre-commit:
+    uses: ./.github/workflows/pre-commit.yml
+
+  test-runtime-wheel:
+    uses: ./.github/workflows/test-runtime-wheel.yml
+
+  all-ok:
+    if: always()
+    needs:
+      - build-cuda-ext
+      - build-docs
+      - build-xpu-ext
+      - coverage
+      - mpi-tests
+      - pre-commit
+      - test-runtime-wheel
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check CI results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
