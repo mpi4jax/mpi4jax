@@ -32,8 +32,7 @@ dev = [
     "pytest-cov>=2.10.1",
     "coverage[toml]>=5",
     "pre-commit",
-    "black==26.10.1",
-    "flake8==3.9.2",
+    "ruff==0.16.9",
     "tqdm>=4.52",
 ]
 
@@ -74,23 +73,11 @@ command_line = "-m pytest tests/"
 source = ["mpi4jax"]
 
 
-[tool.black]
+[tool.ruff]
 line-length = 88
-target-version = ['py38', 'py39', 'py310', 'py311']
-include = '\.pyi?$'
-exclude = '''
-(
-  /(
-      \.eggs
-    | \.git
-    | \.hg
-    | \.mypy_cache
-    | \.tox
-    | \.venv
-    | _build
-    | buck-out
-    | build
-    | dist
-  )/
-)
-'''
+target-version = "py310"
+include = ["*.py", "*.pyi"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E203", "E501", "E731", "W191"]
