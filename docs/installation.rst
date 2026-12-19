@@ -62,6 +62,27 @@ usually sufficient to specify the ``MPICC`` environment variable *before* instal
    In doubt, please refer to `the mpi4py documentation <https://mpi4py.readthedocs.io/en/stable/install.html>`_.
 
 
+Native Windows installation
+---------------------------
+
+The native Windows build supports x64 CPU execution with
+`Microsoft MPI <https://learn.microsoft.com/en-us/message-passing-interface/microsoft-mpi>`_.
+Install both the MS-MPI runtime and SDK, plus the
+`Microsoft C++ Build Tools <https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line>`_
+with the Desktop development with C++ workload.
+
+From an x64 Developer PowerShell, check that ``mpiexec`` is on ``PATH`` and
+that :envvar:`MSMPI_INC` and :envvar:`MSMPI_LIB64` point to the SDK's include
+and x64 library directories. With x64 Python active, build from the mpi4jax
+source checkout. Then verify that both ranks can import it.
+
+.. code:: powershell
+
+   python -m pip install setuptools wheel mpi4py nanobind 'jax[cpu]'
+   python -m pip install . --no-build-isolation
+   mpiexec -n 2 python -c "from mpi4py import MPI; import mpi4jax; print(MPI.COMM_WORLD.Get_rank())"
+
+
 Installation with NVIDIA GPU support (CUDA)
 -------------------------------------------
 
@@ -103,13 +124,17 @@ If this is a bottleneck in your application, you can build MPI with CUDA support
 Installation with Intel GPU/XPU support
 ---------------------------------------
 
-``mpi4jax`` supports communication of JAX arrays stored in Intel GPU/XPU memory, via JAX's ``xpu`` backend.
+``mpi4jax`` supports communication of JAX arrays stored in Intel GPU/XPU memory, via JAX's ``oneapi`` backend.
 
 **Requirements:**
 
-- `Intel extension for OpenXLA <https://github.com/intel/intel-extension-for-openxla>`__ at least in version 0.3.0.
+- JAX with the Intel oneAPI PJRT plugin, installed via ``pip install "jax[oneapi]"``.
 - SYCL headers and libraries, which come as part of the `Intel oneAPI Base Toolkit <https://www.intel.com/content/www/us/en/developer/tools/oneapi/ai-analytics-toolkit.html>`__.
-- Optionally, `Intel MPI <https://software.intel.com/content/www/us/en/develop/tools/oneapi/components/mpi-library.html>`__ with Intel XPU/GPU support.
-  To leverage this, you also need to rebuild `mpi4py <https://mpi4py.readthedocs.io/en/stable/install.html>`__ to ensure it is linked to the XPU/GPU aware MPI implementation.
+
+By default, ``mpi4jax`` copies data through host memory before passing it to MPI, so it does not require a GPU-aware MPI library.
+
+.. seealso::
+
+   Read :ref:`here <xpu-usage>` on how to use zero-copy XPU communication after installation.
 
 An example setup is found in the `mpi4jax test suite <https://github.com/mpi4jax/mpi4jax/tree/main/.github/workflows/build-xpu-ext.yml>`__.

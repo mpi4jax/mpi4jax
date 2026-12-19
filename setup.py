@@ -80,6 +80,21 @@ def print_warning(*lines):
 
 class custom_build_ext(build_ext):
     def build_extensions(self):
+        if sys.platform == "win32":
+            include_dir = os.environ.get("MSMPI_INC")
+            lib_dir = os.environ.get("MSMPI_LIB64")
+            if not include_dir or not lib_dir:
+                raise RuntimeError(
+                    "Building mpi4jax on Windows requires the x64 Microsoft MPI SDK. "
+                    "Set MSMPI_INC and MSMPI_LIB64 to its include and library paths."
+                )
+            for extension in self.extensions:
+                extension.include_dirs.append(include_dir)
+                extension.library_dirs.append(lib_dir)
+                extension.libraries.append("msmpi")
+                extension.extra_compile_args = ["/std:c++17", "/Zc:__cplusplus"]
+            return super().build_extensions()
+
         mpi_compiler = os.environ.get("MPI4JAX_BUILD_MPICC", shutil.which("mpicc"))
         if mpi_compiler is None or not os.path.exists(mpi_compiler):
             raise RuntimeError(
@@ -387,6 +402,9 @@ def get_extensions():
             define_macros=[("OMPI_SKIP_MPICXX", "1"), ("NB_COMPACT_ASSERTIONS", "1")],
         )
         extensions.append(cpp_extension)
+
+    if sys.platform == "win32":
+        return extensions
 
     cuda_info = get_cuda_info()
 

@@ -36,7 +36,7 @@ def register_custom_call_target(name, fn, *, platform: str, api_version: int = 1
     Args:
         name: Name of the custom call target.
         fn: PyCapsule containing the function pointer.
-        platform: Platform to register for (e.g., "cpu", "CUDA", "SYCL").
+        platform: Platform to register for (e.g., "cpu", "CUDA", "ONEAPI").
         api_version: API version (0 for legacy, 1 for new FFI API). Defaults to 1.
     """
     return jax.ffi.register_ffi_target(

@@ -127,7 +127,7 @@ mpi_scan_p.def_effectful_abstract_eval(mpi_scan_abstract_eval)
 # assign to the primitive the correct encoder
 register_lowering(mpi_scan_p, mpi_scan_xla_encode_cpu, platform="cpu")
 register_lowering(mpi_scan_p, mpi_scan_xla_encode_cuda, platform="cuda")
-register_lowering(mpi_scan_p, mpi_scan_xla_encode_xpu, platform="xpu")
+register_lowering(mpi_scan_p, mpi_scan_xla_encode_xpu, platform="oneapi")
 
 
 def _jvp(primals, tangents, *, op, comm):
