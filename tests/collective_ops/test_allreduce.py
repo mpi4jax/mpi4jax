@@ -316,7 +316,7 @@ def test_advanced_jvp():
     x = jax.random.normal(jax.random.PRNGKey(3), (16, 4))
 
     expect(log_pdf, expected_fun, w, x, None, n_chains=16)
-    O, vjpfun = jax.vjp(
+    output, vjpfun = jax.vjp(
         lambda w: expect(log_pdf, expected_fun, w, x, None, n_chains=16), w
     )
-    vjpfun(jnp.ones_like(O))
+    vjpfun(jnp.ones_like(output))

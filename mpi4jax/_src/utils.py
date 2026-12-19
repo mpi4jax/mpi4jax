@@ -84,9 +84,9 @@ def to_mpi_handle(mpi_obj):
         # Interpret as signed 64-bit
         handle = handle - (1 << 64)
     int64_info = _np.iinfo(_np.int64)
-    assert (
-        int64_info.min <= handle <= int64_info.max
-    ), f"MPI handle {handle} does not fit in int64_t"
+    assert int64_info.min <= handle <= int64_info.max, (
+        f"MPI handle {handle} does not fit in int64_t"
+    )
     return handle
 
 

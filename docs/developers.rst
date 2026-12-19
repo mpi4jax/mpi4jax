@@ -49,8 +49,8 @@ Contributing
 
 We welcome code contributions or changes to the documentation via `pull requests <https://github.com/mpi4jax/mpi4jax/pulls>`_ (PRs).
 
-We use pre-commit hooks to enforce a common code format. To install
-them, just run:
+We use Ruff to lint and format Python code through pre-commit hooks.
+To install the hooks, run:
 
 .. code:: bash
 
