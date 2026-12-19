@@ -19,7 +19,7 @@ The following computes the sum of an array over several processes (similar to :f
    @jax.jit
    def foo(arr):
       arr = arr + rank
-      arr_sum, _ = mpi4jax.allreduce(arr, op=MPI.SUM, comm=comm)
+      arr_sum = mpi4jax.allreduce(arr, op=MPI.SUM, comm=comm)
       return arr_sum
 
    a = jnp.zeros((3, 3))
@@ -91,3 +91,92 @@ Executing this shows that each process has received the data from the other proc
      [1. 1. 1.]]
 
 For operations like this, the correct order of the :func:`~mpi4jax.send` / :func:`~mpi4jax.recv` calls is critical to prevent the program from deadlocking (e.g. when both processes wait for data at the same time).
+
+For a missing neighbor, such as at the edge of a grid, use ``MPI.PROC_NULL``.
+A receive from ``MPI.PROC_NULL`` with :func:`~mpi4jax.recv` or
+:func:`~mpi4jax.sendrecv` returns zeros in the shape and dtype of the receive template.
+
+
+Automatic differentiation
+-------------------------
+
+Rank 1 computes a loss from a value it receives from rank 0. Run this
+example on both ranks to see where its gradient goes.
+
+.. code-block:: python
+
+    from mpi4py import MPI
+    import jax
+    import jax.numpy as jnp
+    import mpi4jax
+
+    comm = MPI.COMM_WORLD.Dup()
+    rank = comm.Get_rank()
+    assert comm.Get_size() == 2
+
+    def loss(x):
+        if rank == 0:
+            mpi4jax.send(x, dest=1, tag=7, comm=comm)
+            return jnp.zeros_like(x)
+        return 2 * mpi4jax.recv(x, source=0, tag=7, comm=comm)
+
+    x = jnp.array(1.0)
+    gradient = jax.jit(jax.grad(loss))(x)
+    print(f"rank {rank}: {gradient}")
+
+Save this as ``send_grad.py`` and run it with two ranks.
+
+.. code-block:: console
+
+    $ mpirun -n 2 python send_grad.py
+    rank 0: 2.0
+    rank 1: 0.0
+
+Rank 0 supplies the input to rank 1's loss, so the backward pass sends
+the cotangent from rank 1 to rank 0. If only rank 0 runs
+``grad``, it waits for a message that never arrives. Every participating
+rank must run the differentiated function and invoke any communicating
+pullback the same number of times, even with a zero cotangent.
+
+Differentiated receives need a fixed source and tag, as in ``source=0, tag=7``
+above. With ``sendrecv``, an omitted receive tag matches tag 0 under AD
+when ``sendtag=0``. For nonzero send tags, set ``recvtag`` to the tag used by
+the peer.
+
+If you try ``jax.jvp`` on this example, keep ``x`` as the receive template.
+Replacing it with ``jnp.zeros_like(x)`` can leave rank 0 sending a tangent
+that rank 1 never receives. The same applies to a non-root ``scatter``
+template. With JAX 0.12.1, reverse mode keeps the exchange even with these
+constant floating-point templates.
+
+If a differentiated call hangs, run the function without AD first, then
+:ref:`compare the MPI calls <debugging-a-hang>` in the failing run.
+
+Summing gradients across ranks
+++++++++++++++++++++++++++++++
+
+Append this to the example to compare the two pullbacks for
+``allreduce(..., MPI.SUM)``.
+
+.. code-block:: python
+
+    def local_loss(x, sum_cotangents=False):
+        total = mpi4jax.allreduce(x, MPI.SUM, comm=comm, sum_cotangents=sum_cotangents)
+        return (rank + 1) * total
+
+    local = jax.grad(local_loss)(x)
+    combined = jax.grad(local_loss)(x, sum_cotangents=True)
+    print(f"rank {rank}: default={local}, summed={combined}")
+    # rank 0: default=1.0, summed=3.0
+    # rank 1: default=2.0, summed=3.0
+
+Rank 0 uses ``total`` and rank 1 uses ``2 * total``, so the sum of their
+losses is ``3 * total``. Use ``sum_cotangents=True`` for that global
+objective. If every rank computes the same loss from ``total``, such as
+``total**2``, the default gives the gradient of one copy.
+
+``allreduce``, ``reduce``, and ``scan`` support AD for ``MPI.SUM``,
+``MPI.PROD``, ``MPI.MIN``, and ``MPI.MAX``. The nonlinear rules gather
+inputs on every rank, so their memory use grows with communicator size.
+For nonlinear ``allreduce``, the pullback sums contributions from all ranks.
+Divide a replicated loss by the number of ranks to count it once.

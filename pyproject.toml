@@ -21,7 +21,7 @@ classifiers = [
     "Operating System :: Unix",
     "Topic :: Scientific/Engineering",
 ]
-dependencies = ["mpi4py>=3.0.1", "numpy", "jax>=0.6.0"]
+dependencies = ["mpi4py>=3.0.1", "numpy", "jax>=0.6.2"]
 
 [project.urls]
 Homepage = "https://github.com/mpi4jax/mpi4jax"
@@ -59,7 +59,7 @@ dev-mode-dirs = ["."]
 exclude = ["*.cpp", "*.h", "*.so", "*.pyd", "/mpi4jax/_src/_latest_jax_version.txt"]
 
 [tool.hatch.build.targets.wheel.hooks.custom]
-dependencies = ["mpi4py>=3.0.1", "nanobind>=2.0.0", "jax>=0.6.0"]
+dependencies = ["mpi4py>=3.0.1", "nanobind>=2.0.0", "jax>=0.6.2"]
 
 [tool.pytest.ini_options]
 testpaths = [

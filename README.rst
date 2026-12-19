@@ -7,6 +7,7 @@
 |JOSS paper| |PyPI Version| |Conda Version| |Tests| |codecov| |Documentation Status|
 
 ``mpi4jax`` enables zero-copy, multi-host communication of `JAX <https://jax.readthedocs.io/>`_ arrays, even from jitted code and from GPU memory.
+See the `automatic differentiation example <https://mpi4jax.readthedocs.org/en/latest/usage.html#automatic-differentiation>`_ for differentiating through MPI communication.
 
 
 But why?
@@ -15,8 +16,6 @@ But why?
 The JAX framework `has great performance for scientific computing workloads <https://github.com/dionhaefner/pyhpc-benchmarks>`_, but its `multi-host capabilities <https://jax.readthedocs.io/en/latest/jax.html#jax.pmap>`_ are still limited.
 
 With ``mpi4jax``, you can scale your JAX-based simulations to *entire CPU and GPU clusters* (without ever leaving ``jax.jit``).
-
-In the spirit of differentiable programming, ``mpi4jax`` also supports differentiating through some MPI operations.
 
 
 Installation
@@ -50,7 +49,7 @@ Example usage
    @jax.jit
    def foo(arr):
       arr = arr + rank
-      arr_sum, _ = mpi4jax.allreduce(arr, op=MPI.SUM, comm=comm)
+      arr_sum = mpi4jax.allreduce(arr, op=MPI.SUM, comm=comm)
       return arr_sum
 
    a = jnp.zeros((3, 3))

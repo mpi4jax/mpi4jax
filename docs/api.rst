@@ -23,6 +23,9 @@ allreduce
 
 .. autofunction:: mpi4jax.allreduce
 
+For ``MPI.MIN`` and ``MPI.MAX`` in ``allreduce``, ``reduce``, and ``scan``,
+the derivative splits evenly among inputs tied at the extremum.
+
 alltoall
 ++++++++
 
@@ -32,6 +35,9 @@ barrier
 +++++++
 
 .. autofunction:: mpi4jax.barrier
+
+A barrier in the forward pass adds no barrier to the pullback. Call
+``barrier`` explicitly if ranks need to rendezvous after the pullback.
 
 bcast
 +++++
@@ -72,3 +78,10 @@ sendrecv
 ++++++++
 
 .. autofunction:: mpi4jax.sendrecv
+
+
+Checkpointing
+-------------
+
+With JAX 0.12.1, ``jax.checkpoint`` can recompute local operations during
+the pullback and retains MPI results needed by the backward pass.
