@@ -23,7 +23,6 @@ jobs:
        MPICH_INTERFACE_HOSTNAME: localhost
 
     steps:
-      # fetch-depth: 0 gets full history and tags so versioneer can compute a version
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

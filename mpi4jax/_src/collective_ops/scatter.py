@@ -24,7 +24,6 @@ from mpi4jax._src.jax_compat import (
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -137,7 +136,6 @@ def _mpi_scatter_xla_encode(ctx, x, root, comm):
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_scatter_xla_encode_cpu = translation_rule_cpu(_mpi_scatter_xla_encode)
 mpi_scatter_xla_encode_cuda = translation_rule_cuda(_mpi_scatter_xla_encode)
 mpi_scatter_xla_encode_xpu = translation_rule_xpu(_mpi_scatter_xla_encode)
 
@@ -158,6 +156,6 @@ mpi_scatter_p.def_impl(mpi_scatter_impl)
 mpi_scatter_p.def_effectful_abstract_eval(mpi_scatter_abstract_eval)
 
 # assign to the primitive the correct encoder
-register_lowering(mpi_scatter_p, mpi_scatter_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_scatter_p, _mpi_scatter_xla_encode, platform="cpu")
 register_lowering(mpi_scatter_p, mpi_scatter_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_scatter_p, mpi_scatter_xla_encode_xpu, platform="oneapi")

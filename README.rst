@@ -29,31 +29,9 @@ Installation
    $ pip install mpi4jax                     # Pip
    $ conda install -c conda-forge mpi4jax    # conda
 
-Depending on the different jax backends you want to use, you can install mpi4jax in the following way
-
-.. code:: bash
-
-   # pip install 'jax[cpu]'
-   $ pip install mpi4jax
-
-   # pip install -U 'jax[cuda12]'
-   $ pip install nanobind
-   $ pip install mpi4jax --no-build-isolation
-
-   # pip install -U 'jax[cuda12_local]'
-   $ CUDA_ROOT=XXX pip install mpi4jax
-
-(for more informations on jax GPU distributions, `see the JAX installation instructions <https://github.com/google/jax#installation>`_)
-
-In case your MPI installation is not detected correctly, `it can help to install mpi4py separately <https://mpi4py.readthedocs.io/en/stable/install.html>`_. When using a pre-installed ``mpi4py``, you *must* use ``--no-build-isolation`` when installing ``mpi4jax``:
-
-.. code:: bash
-
-   # if mpi4py is already installed
-   $ pip install cython
-   $ pip install mpi4jax --no-build-isolation
-
-`Our documentation includes some more advanced installation examples. <https://mpi4jax.readthedocs.io/en/latest/installation.html>`_
+The Linux x86-64 wheel includes CUDA support. Use ``pip install --no-binary=mpi4jax mpi4jax``
+to force a source build. See the `installation guide <https://mpi4jax.readthedocs.io/en/latest/installation.html>`_
+for build prerequisites and instructions for choosing an MPI or CUDA installation.
 
 
 Example usage

@@ -24,7 +24,6 @@ from mpi4jax._src.jax_compat import (
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -116,7 +115,6 @@ def _mpi_allgather_xla_encode(ctx, sendbuf, comm):
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_allgather_xla_encode_cpu = translation_rule_cpu(_mpi_allgather_xla_encode)
 mpi_allgather_xla_encode_cuda = translation_rule_cuda(_mpi_allgather_xla_encode)
 mpi_allgather_xla_encode_xpu = translation_rule_xpu(_mpi_allgather_xla_encode)
 
@@ -132,6 +130,6 @@ def mpi_allgather_abstract_eval(x, comm):
 mpi_allgather_p.def_impl(mpi_allgather_impl)
 mpi_allgather_p.def_effectful_abstract_eval(mpi_allgather_abstract_eval)
 
-register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_allgather_p, _mpi_allgather_xla_encode, platform="cpu")
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_xpu, platform="oneapi")

@@ -1,0 +1,171 @@
+name: Runtime MPI wheel
+
+on:
+  pull_request:
+  workflow_call:
+
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.12"
+
+      - name: Build macOS arm64 wheel
+        if: runner.os == 'macOS'
+        env:
+          ARCHFLAGS: -arch arm64
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          _PYTHON_HOST_PLATFORM: macosx-11.0-arm64
+        run: |
+          bash conf/build-runtime-wheel.sh
+          test -f dist/*-cp312-abi3-macosx_*_arm64.whl
+
+      - name: Build manylinux wheel
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e PIP_NO_CACHE_DIR=1 \
+            -v "$GITHUB_WORKSPACE:/project" -w /project \
+            quay.io/pypa/manylinux_2_28_x86_64 \
+            bash -c 'export PATH="/opt/python/cp312-cp312/bin:$PATH"; bash conf/build-runtime-wheel.sh'
+
+      - name: Inspect wheel dependencies
+        shell: bash
+        run: |
+          python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel-contents"
+          bridge_dir="$RUNNER_TEMP/wheel-contents/mpi4jax/_src/xla_bridge"
+          backends=(cpu)
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            backends+=(cuda)
+          fi
+          for backend in "${backends[@]}"; do
+            for abi in mpich openmpi; do
+              so=("$bridge_dir"/mpi_xla_bridge_"${backend}_${abi}".*.so)
+              if [[ "$RUNNER_OS" == Linux ]]; then
+                dependencies=$(readelf -d "${so[0]}")
+              else
+                test "$(lipo -archs "${so[0]}")" = arm64
+                dependencies=$(otool -L "${so[0]}")
+              fi
+              if grep -E 'lib(mpi|mpich|impi|cudart)[._-]' <<< "$dependencies"; then
+                echo "An MPI or CUDA link dependency was found in the $backend $abi bridge"
+                exit 1
+              fi
+            done
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mpi4jax-wheel-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        mpi: [mpich, openmpi]
+        python-version: ["3.14"]
+        jax-version: [latest]
+        include:
+          - os: ubuntu-latest
+            mpi: intelmpi
+            python-version: "3.14"
+            jax-version: latest
+          - os: ubuntu-latest
+            mpi: mpich
+            python-version: "3.12"
+            jax-version: "0.6.0"
+          - os: macos-latest
+            mpi: mpich
+            python-version: "3.12"
+            jax-version: latest
+
+    env:
+      JAX_PLATFORMS: cpu
+      MPICH_INTERFACE_HOSTNAME: localhost
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mpi4jax-wheel-${{ matrix.os }}
+          path: wheel
+
+      - uses: mpi4py/setup-mpi@v1
+        with:
+          mpi: ${{ matrix.mpi }}
+
+      - name: Install wheel and test dependencies
+        env:
+          JAX_VERSION: ${{ matrix.jax-version }}
+        run: |
+          jax_args=(-c mpi4jax/_src/_latest_jax_version.txt)
+          if [[ "$JAX_VERSION" != latest ]]; then
+            jax_args=("jax==$JAX_VERSION")
+          fi
+          python -m pip install wheel/*.whl pytest tqdm "${jax_args[@]}"
+
+      - name: Resolve CUDA symbols on Linux
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install nvidia-cuda-runtime-cu12
+          python - <<'PY'
+          from mpi4jax._src.cuda_runtime import load_cudart
+          from mpi4jax._src.xla_bridge import mpi_xla_bridge_cuda
+
+          mpi_xla_bridge_cuda.load_cuda_symbols(load_cudart()._handle)
+          PY
+
+      - name: Test installed wheel
+        working-directory: ${{ runner.temp }}
+        env:
+          MPI_IMPLEMENTATION: ${{ matrix.mpi }}
+        timeout-minutes: 8
+        run: |
+          python - <<'PY'
+          import os
+          from mpi4py import MPI
+          from mpi4jax._src.xla_bridge import mpi_xla_bridge_cpu
+
+          vendor, abi = {
+              "mpich": ("MPICH", "mpich"),
+              "openmpi": ("Open MPI", "openmpi"),
+              "intelmpi": ("Intel MPI", "mpich"),
+          }[os.environ["MPI_IMPLEMENTATION"]]
+          assert MPI.get_vendor()[0] == vendor, MPI.get_vendor()
+          assert mpi_xla_bridge_cpu.__name__.endswith(f"_cpu_{abi}"), mpi_xla_bridge_cpu
+          PY
+
+          python -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests"
+          mpiexec -n 2 python -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests"

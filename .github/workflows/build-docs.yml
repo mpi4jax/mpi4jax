@@ -8,11 +8,6 @@ on:
       - main
 
 jobs:
-  # emulate the readthedocs build system:
-  # - use ubuntu 18.04
-  # - do not activate conda env, instead put bin/ on PATH
-  # - use `setup.py install`
-
   build-docs:
     runs-on: ubuntu-22.04
 
@@ -21,7 +16,6 @@ jobs:
         shell: bash -l {0}
 
     steps:
-      # fetch-depth: 0 gets full history and tags so versioneer can compute a version
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -38,7 +32,7 @@ jobs:
 
       - name: Install mpi4jax
         run: |
-          python setup.py install
+          python -m pip install .
 
       - name: Build docs
         run: |

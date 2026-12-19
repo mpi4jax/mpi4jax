@@ -26,6 +26,24 @@ We use ``pytest`` for testing. After installing the development dependencies, yo
 
     Just executing ``pytest`` will run the tests on only 1 process, which means that a large part of mpi4jax cannot be tested (because it relies on communication between different processes). Therefore, you should always make sure that the tests also pass on multiple processes (via ``mpirun``).
 
+Building release wheels
+-----------------------
+
+The release workflow runs ``conf/build-runtime-wheel.sh`` with CPython 3.12
+on Linux x86-64 and Apple Silicon macOS. To build a wheel using your own
+MPICH and Open MPI headers, set both include paths before building.
+
+.. code:: bash
+
+   MPI4JAX_BUILD_MPICH_INCLUDE=/path/to/mpich/include \
+   MPI4JAX_BUILD_OPENMPI_INCLUDE=/path/to/openmpi/include \
+     python -m pip wheel --no-deps .
+
+To include the CUDA bridge on Linux, set :envvar:`CUDA_ROOT` to a CUDA toolkit
+directory. To use ``nvidia-cuda-nvcc-cu12`` and ``nvidia-cuda-runtime-cu12``
+from the current Python environment, install the build dependencies there
+as well and pass ``--no-build-isolation`` to ``pip wheel``.
+
 Contributing
 ------------
 

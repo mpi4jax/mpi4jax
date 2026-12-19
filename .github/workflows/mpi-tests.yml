@@ -41,7 +41,6 @@ jobs:
        MPICH_INTERFACE_HOSTNAME: localhost
 
     steps:
-      # fetch-depth: 0 gets full history and tags so versioneer can compute a version
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -61,13 +60,15 @@ jobs:
           python -m pip install --upgrade pip
 
           if [ "${{ matrix.jax-version }}" == "default" ]; then
-            # Rely on pip default resolution to pick a JAX version and other build deps
-            pip install .[dev]
+            python -m pip install build
+            python -m build --sdist
+            sdist=(dist/*.tar.gz)
+            python -m pip install "${sdist[0]}[dev]"
             exit 0
           fi
 
           # Install build dependencies
-          pip install setuptools wheel mpi4py nanobind
+          pip install hatchling hatch-vcs "setuptools>=82.0.1" mpi4py nanobind
 
           # ensure we have the right JAX version
           if [ ${{ matrix.jax-version }} == 'latest' ]; then
@@ -108,7 +109,7 @@ jobs:
 
       - name: Build and install mpi4jax
         run: |
-          python -m pip install setuptools wheel mpi4py nanobind pytest
+          python -m pip install hatchling hatch-vcs "setuptools>=82.0.1" mpi4py nanobind pytest
           python -m pip install 'jax[cpu]' -c mpi4jax/_src/_latest_jax_version.txt
           python -m pip install . --no-build-isolation
 
