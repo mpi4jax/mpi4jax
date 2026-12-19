@@ -28,6 +28,7 @@ namespace mpi4jax {
     X(MPI_Comm_size) \
     X(MPI_Error_string) \
     X(MPI_Gather) \
+    X(MPI_Get_count) \
     X(MPI_Get_library_version) \
     X(MPI_Recv) \
     X(MPI_Reduce) \

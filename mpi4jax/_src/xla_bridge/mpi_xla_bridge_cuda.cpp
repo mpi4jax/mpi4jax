@@ -742,11 +742,18 @@ ffi::Error mpi_recv_ffi_cuda_impl(
 
         void* host_recv = checked_malloc(count, comm);
 
+        MPI_Status local_status;
+        if (status == MPI_STATUS_IGNORE) {
+            status = &local_status;
+        }
         mpi_recv(host_recv, static_cast<int>(nitems), dtype,
                  static_cast<int>(source), static_cast<int>(tag), comm, status,
                  CUDA_DEVICE_TAG);
 
-        checked_cuda_memcpy(recv_data, host_recv, count, cudaMemcpyHostToDevice, stream, comm);
+        size_t bytes_received = received_byte_count(status, dtype, dtype_size, comm);
+        if (bytes_received > 0) {
+            checked_cuda_memcpy(recv_data, host_recv, bytes_received, cudaMemcpyHostToDevice, stream, comm);
+        }
 
         std::free(host_recv);
     } else {
@@ -814,6 +821,10 @@ ffi::Error mpi_sendrecv_ffi_cuda_impl(
 
         checked_cuda_memcpy(host_send, send_data, bytes_send, cudaMemcpyDeviceToHost, stream, comm);
 
+        MPI_Status local_status;
+        if (status == MPI_STATUS_IGNORE) {
+            status = &local_status;
+        }
         mpi_sendrecv(
             host_send, static_cast<int>(sendcount), sendtype,
             static_cast<int>(dest), static_cast<int>(sendtag),
@@ -822,7 +833,10 @@ ffi::Error mpi_sendrecv_ffi_cuda_impl(
             comm, status, CUDA_DEVICE_TAG
         );
 
-        checked_cuda_memcpy(recv_data, host_recv, bytes_recv, cudaMemcpyHostToDevice, stream, comm);
+        size_t bytes_received = received_byte_count(status, recvtype, recv_dtype_size, comm);
+        if (bytes_received > 0) {
+            checked_cuda_memcpy(recv_data, host_recv, bytes_received, cudaMemcpyHostToDevice, stream, comm);
+        }
 
         std::free(host_send);
         std::free(host_recv);
