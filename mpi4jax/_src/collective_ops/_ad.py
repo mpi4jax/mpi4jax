@@ -1,7 +1,5 @@
 """AD helpers for ordered MPI operations."""
 
-from contextvars import ContextVar
-
 import jax
 import jax.numpy as jnp
 from jax.interpreters import ad, batching
@@ -10,23 +8,13 @@ from mpi4py import MPI
 from ..utils import unpack_hashable
 
 
-stage_tangent_effect = ContextVar("mpi_tangent_effect", default=None)
-
-
-def tangent_bind(primitive, *args, **params):
-    stage = stage_tangent_effect.get()
-    if stage is None:
-        return primitive.bind(*args, **params)
-    return stage(primitive, *args, **params)
-
-
 def register_linear(primitive, transpose):
     """Apply the same linear primitive to primals and tangents."""
 
     def jvp(primals, tangents, **params):
         return (
             primitive.bind(*primals, **params),
-            tangent_bind(primitive, *map(ad.instantiate_zeros, tangents), **params),
+            primitive.bind(*map(ad.instantiate_zeros, tangents), **params),
         )
 
     ad.primitive_jvps[primitive] = jvp
@@ -53,7 +41,7 @@ def is_inexact(x):
 
 def nonlinear_reduction_tangent(op, x, tangent, comm, *, prefix=None, root=None):
     """Differentiate a reduction over gathered rank values."""
-    from .allgather import allgather, mpi_allgather_p
+    from .allgather import allgather
 
     if op == MPI.PROD:
         reduction = jnp.prod
@@ -75,7 +63,7 @@ def nonlinear_reduction_tangent(op, x, tangent, comm, *, prefix=None, root=None)
         return jnp.where(rank == root, reduced, values[rank])
 
     values = allgather(x, comm=comm)
-    tangents = tangent_bind(mpi_allgather_p, ad.instantiate_zeros(tangent), comm=comm)
+    tangents = allgather(ad.instantiate_zeros(tangent), comm=comm)
     return jax.jvp(local_result, (values,), (tangents,))[1]
 
 

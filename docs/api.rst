@@ -83,5 +83,5 @@ sendrecv
 Checkpointing
 -------------
 
-With JAX 0.12.1, ``jax.checkpoint`` can recompute local operations during
-the pullback and retains MPI results needed by the backward pass.
+Wrap local compute kernels in ``jax.checkpoint`` and keep MPI calls
+outside the checkpointed functions.

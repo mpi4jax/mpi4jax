@@ -33,13 +33,7 @@ from mpi4jax._src.decorators import (
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
 
-from ._ad import (
-    aval,
-    buffer_tangent,
-    is_inexact,
-    zeros,
-    tangent_bind,
-)
+from ._ad import aval, buffer_tangent, is_inexact, zeros
 
 # The Jax primitive
 mpi_sendrecv_p = Primitive("sendrecv_mpi")  # Create the primitive
@@ -259,8 +253,7 @@ def mpi_sendrecv_value_and_jvp(
         comm=comm,
     )
     val = mpi_sendrecv_p.bind(sendbuf, recvbuf, status=status, **params)
-    tangent = tangent_bind(
-        mpi_sendrecv_p,
+    tangent = mpi_sendrecv_p.bind(
         buffer_tangent(sendbuf, send_tan),
         buffer_tangent(recvbuf, recv_tan),
         status=None,

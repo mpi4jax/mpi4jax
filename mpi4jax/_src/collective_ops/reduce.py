@@ -30,11 +30,7 @@ from mpi4jax._src.decorators import (
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
 
-from ._ad import (
-    nonlinear_reduction_tangent,
-    register_leading_axis_batcher,
-    tangent_bind,
-)
+from ._ad import nonlinear_reduction_tangent, register_leading_axis_batcher
 
 
 # The Jax primitive
@@ -144,8 +140,8 @@ def _jvp(primals, tangents, *, op, root, comm):
     result = mpi_reduce_p.bind(x, op=op, root=root, comm=comm)
     op_value = unpack_hashable(op)
     if op_value == _MPI.SUM:
-        tangent = tangent_bind(
-            mpi_reduce_p, ad.instantiate_zeros(dx), op=op, root=root, comm=comm
+        tangent = mpi_reduce_p.bind(
+            ad.instantiate_zeros(dx), op=op, root=root, comm=comm
         )
     else:
         tangent = nonlinear_reduction_tangent(op_value, x, dx, comm, root=root)

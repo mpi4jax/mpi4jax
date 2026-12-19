@@ -143,11 +143,17 @@ above. With ``sendrecv``, an omitted receive tag matches tag 0 under AD
 when ``sendtag=0``. For nonzero send tags, set ``recvtag`` to the tag used by
 the peer.
 
-If you try ``jax.jvp`` on this example, keep ``x`` as the receive template.
-Replacing it with ``jnp.zeros_like(x)`` can leave rank 0 sending a tangent
-that rank 1 never receives. The same applies to a non-root ``scatter``
-template. With JAX 0.12.1, reverse mode keeps the exchange even with these
-constant floating-point templates.
+For both ``jax.grad`` and ``jax.jvp``, each MPI call that needs a
+derivative exchange must have an operand that depends on a differentiated
+input on that rank. Here, rank 1 passes ``x`` as the receive template.
+Replacing it with ``jnp.zeros_like(x)`` can leave the other rank waiting for
+a derivative message. The same rule applies to the non-root ``scatter``
+template.
+
+If an exchange needs constant buffers, you can wrap it in ``jax.custom_vjp``
+and write the backward communication explicitly. On each participating
+rank, pass a differentiated input to the wrapper and use its result in
+the differentiated computation.
 
 If a differentiated call hangs, run the function without AD first, then
 :ref:`compare the MPI calls <debugging-a-hang>` in the failing run.

@@ -30,7 +30,7 @@ from mpi4jax._src.decorators import (
 from mpi4jax._src.validation import enforce_types
 from mpi4jax._src.utils import get_default_comm
 
-from ._ad import nonlinear_reduction_tangent, tangent_bind
+from ._ad import nonlinear_reduction_tangent
 
 
 # The Jax primitive
@@ -139,9 +139,7 @@ def mpi_allreduce_value_and_jvp(in_args, tan_args, *, op, comm, **params):
     val = mpi_allreduce_p.bind(x, op=op, comm=comm, **params)
     op_value = unpack_hashable(op)
     if op_value == _MPI.SUM:
-        jvp = tangent_bind(
-            mpi_allreduce_p, ad.instantiate_zeros(dx), op=op, comm=comm, **params
-        )
+        jvp = mpi_allreduce_p.bind(ad.instantiate_zeros(dx), op=op, comm=comm, **params)
     else:
         jvp = nonlinear_reduction_tangent(op_value, x, dx, comm)
     return val, jvp

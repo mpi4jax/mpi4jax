@@ -6,9 +6,6 @@ from jax.interpreters.mlir import TokenSet
 from jax.extend.core import Primitive  # noqa: F401
 
 
-has_reverse_participation = jax.__version__ == "0.12.1"
-
-
 def versiontuple(verstr):
     # drop everything after the numeric part of the version
     allowed_chars = "0123456789."
