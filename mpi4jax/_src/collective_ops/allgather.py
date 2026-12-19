@@ -17,6 +17,7 @@ from mpi4jax._src.utils import (
 )
 from mpi4jax._src.jax_compat import (
     abstract_token,
+    physical_aval,
     register_lowering,
     get_token_effect,
     set_token_effect,
@@ -78,7 +79,7 @@ def _mpi_allgather_xla_encode(ctx, sendbuf, comm):
     """Common lowering for all platforms using jax.ffi.ffi_lowering."""
     comm = unpack_hashable(comm)
 
-    sendbuf_aval, *_ = ctx.avals_in
+    sendbuf_aval = physical_aval(ctx.avals_in[0])
     send_nptype = sendbuf_aval.dtype
 
     send_nitems = _np.prod(sendbuf_aval.shape, dtype=_np.int64)
@@ -88,8 +89,8 @@ def _mpi_allgather_xla_encode(ctx, sendbuf, comm):
     operands = (sendbuf, token)
 
     ctx_with_token = ctx.replace(
-        avals_in=(*ctx.avals_in, abstract_token),
-        avals_out=(*ctx.avals_out, abstract_token),
+        avals_in=(sendbuf_aval, abstract_token),
+        avals_out=(physical_aval(ctx.avals_out[0]), abstract_token),
     )
 
     lowering_rule = ffi_lowering(

@@ -1,5 +1,6 @@
 import jax
 
+from jax._src.core import physical_aval  # noqa: F401
 from jax.interpreters import mlir
 from jax.interpreters.mlir import TokenSet
 from jax.extend.core import Primitive  # noqa: F401

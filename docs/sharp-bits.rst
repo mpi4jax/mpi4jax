@@ -25,6 +25,14 @@ Instead, you need to use the returned array from :func:`mpi4jax.recv`:
     recv_arr = jnp.zeros((10, 10))
     recv_arr, _ = mpi4jax.recv(recv_arr, comm=comm)
 
+Typed random keys
+-----------------
+
+Operations that move data, such as :func:`mpi4jax.bcast` and
+:func:`mpi4jax.allgather`, preserve the dtype of keys created by
+``jax.random.key``. Use the same key implementation on every participating
+rank. MPI reductions require numeric arrays.
+
 .. _gpu-usage:
 
 Using CUDA MPI
