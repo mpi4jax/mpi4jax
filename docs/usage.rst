@@ -19,7 +19,7 @@ The following computes the sum of an array over several processes (similar to :f
    @jax.jit
    def foo(arr):
       arr = arr + rank
-      arr_sum, _ = mpi4jax.allreduce(arr, op=MPI.SUM, comm=comm)
+      arr_sum = mpi4jax.allreduce(arr, op=MPI.SUM, comm=comm)
       return arr_sum
 
    a = jnp.zeros((3, 3))
@@ -92,34 +92,16 @@ Executing this shows that each process has received the data from the other proc
 
 For operations like this, the correct order of the :func:`~mpi4jax.send` / :func:`~mpi4jax.recv` calls is critical to prevent the program from deadlocking (e.g. when both processes wait for data at the same time).
 
+For a missing neighbor, such as at the edge of a grid, use ``MPI.PROC_NULL``.
+A receive from ``MPI.PROC_NULL`` with :func:`~mpi4jax.recv` or
+:func:`~mpi4jax.sendrecv` returns zeros in the shape and dtype of the receive template.
+
 
 Automatic differentiation
 -------------------------
 
-mpi4jax lets you differentiate functions that communicate across MPI
-ranks. For example, a loss on one rank can depend on a boundary value
-from a neighboring rank. With ``jax.jvp`` the tangent follows the forward
-message. A pullback from ``jax.vjp`` sends the cotangent back to the rank
-that supplied the value.
-
-Match the communication on every rank
-+++++++++++++++++++++++++++++++++++++
-
-Check the communication schedule for each pass. Apply the same JAX
-transform on all participating ranks and call its pullback the same
-number of times when it communicates. Point-to-point calls need matching
-peers and tags. Ranks in a collective need to issue the same collectives
-in the same order on their communicator.
-
-With JAX 0.12.1, ``jax.grad`` and pullbacks from ``jax.vjp`` keep the
-reverse exchange even on ranks with constant floating-point buffers.
-This includes calls composed with ``jax.jit``, ``jax.vmap``, and
-``jax.checkpoint``. Checkpointing can recompute local calculations and
-saves MPI results for the backward pass.
-
-In this two-rank example, the forward pass sends a value from rank 0 to
-rank 1. The backward pass sends its cotangent from rank 1 to rank 0.
-The ``recv`` template specifies the shape and dtype. MPI ignores its contents.
+Rank 1 computes a loss from a value it receives from rank 0. Run this
+example on both ranks to see where its gradient goes.
 
 .. code-block:: python
 
@@ -136,160 +118,65 @@ The ``recv`` template specifies the shape and dtype. MPI ignores its contents.
         if rank == 0:
             mpi4jax.send(x, dest=1, tag=7, comm=comm)
             return jnp.zeros_like(x)
-        received = mpi4jax.recv(x, source=0, tag=7, comm=comm)
-        return 2 * received
+        return 2 * mpi4jax.recv(x, source=0, tag=7, comm=comm)
 
-    local_grad = jax.jit(jax.grad(loss))(jnp.array(1.0))
-    print(f"rank {rank}: {local_grad}")  # rank 0: 2.0, rank 1: 0.0
+    x = jnp.array(1.0)
+    gradient = jax.jit(jax.grad(loss))(x)
+    print(f"rank {rank}: {gradient}")
 
-Run this script with ``mpirun -n 2 python send_grad.py``. To reason about
-changes to this example, follow the value in the forward pass and the
-cotangent in the backward pass.
+Save this as ``send_grad.py`` and run it with two ranks.
 
-- Rank 0 can return a constant local loss. Its ``send(x, ...)``
-  receives the derivative of rank 1's loss during the pullback.
-  An explicit zero seed passed to the pullback still sends a message.
-- On JAX 0.12.1, changing the rank 1 template to ``jnp.zeros_like(x)``
-  gives the same gradients. This also applies to a constant template
-  on a non-root ``scatter`` rank.
-- Running the pullback only on rank 0 leaves its backward receive
-  unmatched. Running it twice on one rank and once on another leaves
-  the second exchange unmatched.
+.. code-block:: console
 
-For ``jax.jvp`` and for reverse-mode AD on other JAX versions, use a
-template that depends on a differentiated input, such as ``x`` in the
-example. With a constant or stopped-gradient template, JAX can skip the
-derivative rule before it stages any derivative communication on that
-rank. The ordered effect still keeps the forward MPI call in the
-program.
+    $ mpirun -n 2 python send_grad.py
+    rank 0: 2.0
+    rank 1: 0.0
 
-Debugging a hang
-~~~~~~~~~~~~~~~~
+Rank 0 supplies the input to rank 1's loss, so the backward pass sends
+the cotangent from rank 1 to rank 0. If only rank 0 runs
+``grad``, it waits for a message that never arrives. Every participating
+rank must run the differentiated function and invoke any communicating
+pullback the same number of times, even with a zero cotangent.
 
-#. Run the forward function alone and wait for it to finish with
-   ``jax.effects_barrier()`` on each rank. If it hangs, check the forward
-   schedule first. If it finishes, repeat with the differentiated function.
-#. Run with ``MPI4JAX_DEBUG=1`` and compare MPI calls across ranks. A call
-   that starts without a matching completion is a place to look.
+Differentiated receives need a fixed source and tag, as in ``source=0, tag=7``
+above. With ``sendrecv``, an omitted receive tag matches tag 0 under AD
+when ``sendtag=0``. For nonzero send tags, set ``recvtag`` to the tag used by
+the peer.
 
-   .. code-block:: bash
+If you try ``jax.jvp`` on this example, keep ``x`` as the receive template.
+Replacing it with ``jnp.zeros_like(x)`` can leave rank 0 sending a tangent
+that rank 1 never receives. The same applies to a non-root ``scatter``
+template. With JAX 0.12.1, reverse mode keeps the exchange even with these
+constant floating-point templates.
 
-       MPI4JAX_DEBUG=1 mpirun -n 2 python send_grad.py
+If a differentiated call hangs, run the function without AD first, then
+:ref:`compare the MPI calls <debugging-a-hang>` in the failing run.
 
-   In this example, rank 0 waiting in ``MPI_Recv`` from rank 1 with tag 7
-   is waiting for the cotangent. More generally, check peers and tags,
-   then compare message sizes and dtypes. A send of two items paired
-   with a receive of one can indicate different batch sizes. For
-   collectives, check the order and communicator.
-#. If a call is missing, inspect the staged program on each rank without
-   executing it. For the example above, print
-   ``jax.make_jaxpr(jax.grad(loss))(jnp.array(1.0))``. Rank 0 should show
-   ``send_mpi`` followed by ``recv_mpi``, and rank 1 should show the
-   reverse. If rank 1 shows only ``recv_mpi``, its backward send is missing.
+Summing gradients across ranks
+++++++++++++++++++++++++++++++
 
-Collectives and reductions
-++++++++++++++++++++++++++
-
-For linear collectives such as ``allgather``, ``alltoall``, ``bcast``,
-``gather``, and ``scatter``, the JVP performs the same communication on the
-tangent as on the primal, regardless of the input values. For example,
-if ``allgather`` receives inputs 2 and 3 with tangents 1 and 4, every rank
-gets primal ``[2, 3]`` and tangent ``[1, 4]``. The gather and reduce
-rules also preserve the local result on non-root ranks. For instance,
-rank 1 keeps tangent 4 in a sum reduction to rank 0, which gets tangent 5.
-
-A ``barrier`` inside the function synchronizes the primal execution
-only. Calling the pullback adds no barrier. Call ``mpi4jax.barrier``
-explicitly if the ranks need to rendezvous again after the pullback.
-
-``allreduce``, ``reduce``, and ``scan`` support AD for ``MPI.SUM``,
-``MPI.PROD``, ``MPI.MIN``, and ``MPI.MAX``. For two scalar inputs and a
-tangent of ``(1, 0)``, the JVP depends on the operator.
-
-- ``SUM`` at ``(2, 3)`` gives 1.
-- ``PROD`` at ``(0, 3)`` gives 3 because changing the first input
-  changes the product even when that input starts at zero.
-- ``MIN`` and ``MAX`` at ``(2, 2)`` both give 0.5 because the
-  derivative is shared equally by the tied ranks.
-
-The nonlinear rules gather rank values and tangents. For example, with
-four ranks and 1,000 values per rank, each gathered array carries 4,000
-values on every rank. Integer operations such as ``MPI.BAND`` act on
-discrete values with zero tangents. Floating-point user-defined
-operations, such as a reduction created with ``MPI.Op.Create``, require
-a custom derivative rule. Use ``jax.vjp`` for a nonlinear reduction
-because its pullback depends on the primal inputs.
-
-Choosing the sum pullback
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Use the default VJP of ``allreduce(x, MPI.SUM)`` when every rank holds
-the same output cotangent for a single replicated loss. For example,
-differentiating ``loss = total**2`` on each rank supplies the same
-cotangent ``2 * total`` to its local input.
-
-Use ``sum_cotangents=True`` when ranks contribute separate terms to a
-global objective. For example, if rank 0 uses ``total`` in its loss and
-rank 1 uses ``2 * total``, their cotangents are 1 and 2. The summing VJP
-returns 3 on both ranks, the derivative of the sum of those two loss terms
-with respect to either input. With this mode and a single replicated
-loss, divide each rank's loss by the number of ranks so it counts once.
-
-Point-to-point exchanges and batching
-+++++++++++++++++++++++++++++++++++++
-
-Give each receive a fixed source and the tag used by the sender. The
-pullback uses that tag to return the cotangent to the original sender.
-For example, the following exchange sends from rank 0 to rank 1 with
-tag 7. ``MPI.PROC_NULL`` marks the missing neighbor at each end.
-``sendrecv`` returns zero for the missing receive on rank 0.
+Append this to the example to compare the two pullbacks for
+``allreduce(..., MPI.SUM)``.
 
 .. code-block:: python
 
-    from mpi4py import MPI
-    import jax
-    import jax.numpy as jnp
-    import mpi4jax
+    def local_loss(x, sum_cotangents=False):
+        total = mpi4jax.allreduce(x, MPI.SUM, comm=comm, sum_cotangents=sum_cotangents)
+        return (rank + 1) * total
 
-    comm = MPI.COMM_WORLD.Dup()
-    rank = comm.Get_rank()
-    assert comm.Get_size() == 2
-    source = 0 if rank == 1 else MPI.PROC_NULL
-    dest = 1 if rank == 0 else MPI.PROC_NULL
+    local = jax.grad(local_loss)(x)
+    combined = jax.grad(local_loss)(x, sum_cotangents=True)
+    print(f"rank {rank}: default={local}, summed={combined}")
+    # rank 0: default=1.0, summed=3.0
+    # rank 1: default=2.0, summed=3.0
 
-    def exchange(x):
-        return mpi4jax.sendrecv(
-            x, x, source=source, dest=dest, sendtag=7, recvtag=7, comm=comm
-        )
+Rank 0 uses ``total`` and rank 1 uses ``2 * total``, so the sum of their
+losses is ``3 * total``. Use ``sum_cotangents=True`` for that global
+objective. If every rank computes the same loss from ``total``, such as
+``total**2``, the default gives the gradient of one copy.
 
-    @jax.jit
-    def apply_seeds(x, seeds):
-        received, pullback = jax.vjp(exchange, x)
-        return received, jax.lax.map(lambda seed: pullback(seed)[0], seeds)
-
-    seeds = jnp.array([2.0, 3.0])
-    sizes = MPI.COMM_WORLD.allgather(seeds.shape[0])
-    if len(set(sizes)) != 1:
-        raise ValueError(f"Different seed counts by rank: {sizes}")
-
-    received, grads = apply_seeds(jnp.array(float(rank + 1)), seeds)
-    print(f"rank {rank}: received={received}, gradients={grads}")
-    # rank 0: received=0.0, gradients=[2. 3.]
-    # rank 1: received=1.0, gradients=[0. 0.]
-
-Run this script with ``mpirun -n 2 python sendrecv_grad.py``.
-When both tags are omitted, differentiated ``sendrecv`` uses tag 0 in
-both directions. Outside AD the omitted receive tag matches any tag.
-Supply a receive tag explicitly for an exchange with nonzero send tags.
-
-``jax.vmap`` packs several directions into one MPI transfer. For example,
-if a sender batches two tangents for a scalar message, its receiver must
-also batch two. With JAX 0.12.1, reverse-mode AD also batches the
-exchange on ranks with unmapped buffers. Apply the same ``vmap`` batch
-size on all ranks. For ``jax.jvp`` or other JAX versions, use a mapped
-argument in the exchange on each rank, or use ``jax.lax.map`` as in the
-example to run one pullback per seed with the original message shape.
-
-The seed-count check uses the host communicator ``MPI.COMM_WORLD``,
-so every rank reports the same mismatch before JAX launches MPI calls
-on the duplicate communicator.
+``allreduce``, ``reduce``, and ``scan`` support AD for ``MPI.SUM``,
+``MPI.PROD``, ``MPI.MIN``, and ``MPI.MAX``. The nonlinear rules gather
+inputs on every rank, so their memory use grows with communicator size.
+For nonlinear ``allreduce``, the pullback sums contributions from all ranks.
+Divide a replicated loss by the number of ranks to count it once.

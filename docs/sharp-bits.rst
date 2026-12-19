@@ -23,7 +23,7 @@ Instead, you need to use the returned array from :func:`mpi4jax.recv`:
 
     # INSTEAD, DO THIS
     recv_arr = jnp.zeros((10, 10))
-    recv_arr, _ = mpi4jax.recv(recv_arr, comm=comm)
+    recv_arr = mpi4jax.recv(recv_arr, comm=comm)
 
 Typed random keys
 -----------------
@@ -151,3 +151,29 @@ The simplest solution is therefore to stick to *either* ``mpi4py`` *or* ``mpi4ja
         arr = comm.recv(arr_np)
 
     comm_jax.Free()
+
+
+.. _debugging-a-hang:
+
+Debugging a hang
+----------------
+
+Call ``jax.effects_barrier()`` on each rank after a suspect operation to
+wait for pending JAX effects. Rerun with ``MPI4JAX_DEBUG=1`` to log when
+each MPI call starts and finishes. For example, run the
+:ref:`two-rank send and receive example <example_2>` with logging enabled.
+
+.. code-block:: console
+
+    $ MPI4JAX_DEBUG=1 mpirun -n 2 python mpi4jax-example-2.py
+    r0 | rUyQ2Kyh | MPI_Send -> 1 (tag 0, 9 items)
+    r0 | rUyQ2Kyh | MPI_Send done with code 0 (2.83e-04s)
+    ...
+
+Look for a start line without a completion with the same rank and ID.
+For a send and receive, check the peers, tags, message sizes, and dtypes.
+A count mismatch under ``jax.vmap`` can mean only one side batched the call.
+For collectives, compare their order on each communicator.
+
+If an expected call never starts, inspect ``jax.make_jaxpr(foo)(a)`` on
+each rank to see which calls JAX staged without running them.

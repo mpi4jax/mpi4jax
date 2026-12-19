@@ -7,7 +7,7 @@
 |JOSS paper| |PyPI Version| |Conda Version| |Tests| |codecov| |Documentation Status|
 
 ``mpi4jax`` enables zero-copy, multi-host communication of `JAX <https://jax.readthedocs.io/>`_ arrays, even from jitted code and from GPU memory.
-It also supports forward- and reverse-mode automatic differentiation through MPI communication.
+See the `automatic differentiation example <https://mpi4jax.readthedocs.org/en/latest/usage.html#automatic-differentiation>`_ for differentiating through MPI communication.
 
 
 But why?
@@ -68,36 +68,6 @@ Running this script on 4 processes gives:
     [6. 6. 6.]]
 
 ``allreduce`` is just one example of the MPI primitives you can use. `See all supported operations here <https://mpi4jax.readthedocs.org/en/latest/api.html>`_.
-
-Automatic differentiation
--------------------------
-
-Use JAX transforms such as ``jax.jvp`` and ``jax.grad`` on functions that communicate across MPI ranks.
-In this example, every rank computes the same loss from the sum of all inputs.
-
-.. code:: python
-
-   from mpi4py import MPI
-   import jax
-   import jax.numpy as jnp
-   import mpi4jax
-
-   comm = MPI.COMM_WORLD.Dup()
-
-   def loss(x):
-       total = mpi4jax.allreduce(x, op=MPI.SUM, comm=comm)
-       return total**2
-
-   gradient = jax.jit(jax.grad(loss))(jnp.array(comm.Get_rank() + 1.0))
-   print(f"rank {comm.Get_rank()}: {gradient}")
-
-Save the example as ``grad_example.py`` and run ``mpirun -n 2 python grad_example.py``.
-The inputs are 1 and 2, so the sum is 3 and both ranks print a gradient of 6.0.
-
-Apply the same JAX transform on all participating ranks and keep MPI calls matched in both passes.
-The `automatic differentiation guide <https://mpi4jax.readthedocs.io/en/latest/usage.html#automatic-differentiation>`_
-covers supported reductions, rank-local losses, and point-to-point exchanges.
-
 
 Community guidelines
 --------------------

@@ -66,14 +66,5 @@ in the repository root. Then, all changes will be validated automatically before
 Debugging
 ---------
 
-You can set the environment variable ``MPI4JAX_DEBUG`` to ``1`` to
-enable debug logging every time an MPI primitive is called from within a
-jitted function. You will then see messages like these:
-
-.. code:: bash
-
-   $ MPI4JAX_DEBUG=1 mpirun -n 2 python send_recv.py
-   r0 | MPI_Send -> 1 with tag 0 and token 7fd7abc5f5c0
-   r1 | MPI_Recv <- 0 with tag -1 and token 7f9af7419ac0
-
-This can be useful to debug deadlocks or MPI errors.
+See :ref:`debugging-a-hang` for MPI call logging and tips for comparing
+communication across ranks.
