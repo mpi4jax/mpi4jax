@@ -65,6 +65,9 @@ def sendrecv(
 
         Unlike mpi4py's sendrecv, this returns a *new* array with the received data.
 
+    If the incoming message is shorter than the output array, entries after
+    the received data have unspecified values.
+
     Arguments:
         sendbuf: Array or scalar input to send.
         recvbuf: Array or scalar input with the correct shape and dtype. This can
