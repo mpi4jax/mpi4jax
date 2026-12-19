@@ -4,10 +4,38 @@ from mpi4py import MPI
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 comm = MPI.COMM_WORLD
 rank = comm.Get_rank()
 size = comm.Get_size()
+
+
+@pytest.mark.parametrize("receive", ["recv", "sendrecv"])
+@pytest.mark.parametrize("message_size", [0, 3])
+@pytest.mark.parametrize("with_status", [False, True])
+def test_short_receive(receive, message_size, with_status):
+    from mpi4jax import recv, sendrecv
+
+    comm = MPI.COMM_SELF
+    message = np.arange(1, message_size + 1, dtype=np.int32)
+    template = jnp.empty(8, dtype=jnp.int32)
+    status = MPI.Status() if with_status else None
+    request = comm.Isend([message, MPI.INT32_T], dest=0)
+
+    if receive == "recv":
+        result = recv(template, source=0, comm=comm, status=status)
+    else:
+        result = sendrecv(
+            template, template, source=0, dest=MPI.PROC_NULL, comm=comm, status=status
+        )
+    result.block_until_ready()
+    request.Wait()
+
+    assert result.shape == template.shape
+    np.testing.assert_array_equal(result[:message_size], message)
+    if status is not None:
+        assert status.Get_count(MPI.INT32_T) == message_size
 
 
 @pytest.mark.skipif(size < 2, reason="need at least 2 processes to test send/recv")
