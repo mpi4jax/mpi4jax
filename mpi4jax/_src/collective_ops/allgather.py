@@ -19,13 +19,13 @@ from mpi4jax._src.utils import (
 )
 from mpi4jax._src.jax_compat import (
     abstract_token,
+    physical_aval,
     register_lowering,
     get_token_effect,
     set_token_effect,
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -82,7 +82,7 @@ def _mpi_allgather_xla_encode(ctx, sendbuf, comm):
     """Common lowering for all platforms using jax.ffi.ffi_lowering."""
     comm = unpack_hashable(comm)
 
-    sendbuf_aval, *_ = ctx.avals_in
+    sendbuf_aval = physical_aval(ctx.avals_in[0])
     send_nptype = sendbuf_aval.dtype
 
     send_nitems = _np.prod(sendbuf_aval.shape, dtype=_np.int64)
@@ -92,8 +92,8 @@ def _mpi_allgather_xla_encode(ctx, sendbuf, comm):
     operands = (sendbuf, token)
 
     ctx_with_token = ctx.replace(
-        avals_in=(*ctx.avals_in, abstract_token),
-        avals_out=(*ctx.avals_out, abstract_token),
+        avals_in=(sendbuf_aval, abstract_token),
+        avals_out=(physical_aval(ctx.avals_out[0]), abstract_token),
     )
 
     lowering_rule = ffi_lowering(
@@ -119,7 +119,6 @@ def _mpi_allgather_xla_encode(ctx, sendbuf, comm):
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_allgather_xla_encode_cpu = translation_rule_cpu(_mpi_allgather_xla_encode)
 mpi_allgather_xla_encode_cuda = translation_rule_cuda(_mpi_allgather_xla_encode)
 mpi_allgather_xla_encode_xpu = translation_rule_xpu(_mpi_allgather_xla_encode)
 
@@ -135,7 +134,7 @@ def mpi_allgather_abstract_eval(x, comm):
 mpi_allgather_p.def_impl(mpi_allgather_impl)
 mpi_allgather_p.def_effectful_abstract_eval(mpi_allgather_abstract_eval)
 
-register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_allgather_p, _mpi_allgather_xla_encode, platform="cpu")
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_xpu, platform="oneapi")
 

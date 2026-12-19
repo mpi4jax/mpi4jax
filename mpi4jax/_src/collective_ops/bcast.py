@@ -18,13 +18,13 @@ from mpi4jax._src.utils import (
 )
 from mpi4jax._src.jax_compat import (
     abstract_token,
+    physical_aval,
     register_lowering,
     get_token_effect,
     set_token_effect,
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -75,7 +75,7 @@ def _mpi_bcast_xla_encode(ctx, x, root, comm):
     """Common lowering for all platforms using jax.ffi.ffi_lowering."""
     comm = unpack_hashable(comm)
 
-    x_aval, *_ = ctx.avals_in
+    x_aval = physical_aval(ctx.avals_in[0])
     x_nptype = x_aval.dtype
 
     nitems = _np.prod(x_aval.shape, dtype=_np.int64)
@@ -86,10 +86,12 @@ def _mpi_bcast_xla_encode(ctx, x, root, comm):
 
     returns_mpi_output = comm.Get_rank() != root
     result_aval = (
-        ctx.avals_out[0] if returns_mpi_output else ShapedArray((0,), x_nptype)
+        physical_aval(ctx.avals_out[0])
+        if returns_mpi_output
+        else ShapedArray((0,), x_nptype)
     )
     ctx_with_token = ctx.replace(
-        avals_in=(*ctx.avals_in, abstract_token),
+        avals_in=(x_aval, abstract_token),
         avals_out=(result_aval, abstract_token),
     )
 
@@ -115,7 +117,6 @@ def _mpi_bcast_xla_encode(ctx, x, root, comm):
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_bcast_xla_encode_cpu = translation_rule_cpu(_mpi_bcast_xla_encode)
 mpi_bcast_xla_encode_cuda = translation_rule_cuda(_mpi_bcast_xla_encode)
 mpi_bcast_xla_encode_xpu = translation_rule_xpu(_mpi_bcast_xla_encode)
 
@@ -131,7 +132,7 @@ mpi_bcast_p.def_impl(mpi_bcast_impl)
 mpi_bcast_p.def_effectful_abstract_eval(mpi_bcast_abstract_eval)
 
 # assign to the primitive the correct encoder
-register_lowering(mpi_bcast_p, mpi_bcast_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_bcast_p, _mpi_bcast_xla_encode, platform="cpu")
 register_lowering(mpi_bcast_p, mpi_bcast_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_bcast_p, mpi_bcast_xla_encode_xpu, platform="oneapi")
 

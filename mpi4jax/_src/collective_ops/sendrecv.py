@@ -20,13 +20,13 @@ from mpi4jax._src.utils import (
 )
 from mpi4jax._src.jax_compat import (
     abstract_token,
+    physical_aval,
     register_lowering,
     get_token_effect,
     set_token_effect,
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -124,7 +124,7 @@ def _mpi_sendrecv_xla_encode(
     comm = unpack_hashable(comm)
     status = unpack_hashable(status)
 
-    send_aval, recv_aval, *_ = ctx.avals_in
+    send_aval, recv_aval = map(physical_aval, ctx.avals_in)
     send_nptype = send_aval.dtype
     recv_nptype = recv_aval.dtype
 
@@ -148,7 +148,7 @@ def _mpi_sendrecv_xla_encode(
     # Output is (result, token) and ctx.avals_out has (result,)
     ctx_with_token = ctx.replace(
         avals_in=(send_aval, abstract_token),
-        avals_out=(*ctx.avals_out, abstract_token),
+        avals_out=(physical_aval(ctx.avals_out[0]), abstract_token),
     )
 
     lowering_rule = ffi_lowering(
@@ -179,7 +179,6 @@ def _mpi_sendrecv_xla_encode(
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_sendrecv_xla_encode_cpu = translation_rule_cpu(_mpi_sendrecv_xla_encode)
 mpi_sendrecv_xla_encode_cuda = translation_rule_cuda(_mpi_sendrecv_xla_encode)
 mpi_sendrecv_xla_encode_xpu = translation_rule_xpu(_mpi_sendrecv_xla_encode)
 
@@ -302,6 +301,6 @@ ad.primitive_jvps[mpi_sendrecv_p] = mpi_sendrecv_value_and_jvp
 ad.primitive_transposes[mpi_sendrecv_p] = mpi_sendrecv_transpose_rule
 
 # assign to the primitive the correct encoder
-register_lowering(mpi_sendrecv_p, mpi_sendrecv_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_sendrecv_p, _mpi_sendrecv_xla_encode, platform="cpu")
 register_lowering(mpi_sendrecv_p, mpi_sendrecv_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_sendrecv_p, mpi_sendrecv_xla_encode_xpu, platform="oneapi")

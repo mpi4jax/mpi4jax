@@ -19,13 +19,13 @@ from mpi4jax._src.utils import (
 )
 from mpi4jax._src.jax_compat import (
     abstract_token,
+    physical_aval,
     register_lowering,
     get_token_effect,
     set_token_effect,
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -100,9 +100,9 @@ def _mpi_scatter_xla_encode(ctx, x, root, comm):
     """Common lowering for all platforms using FFI with attributes."""
     comm = unpack_hashable(comm)
 
-    x_aval, *_ = ctx.avals_in
+    x_aval = physical_aval(ctx.avals_in[0])
     x_nptype = x_aval.dtype
-    out_aval, *_ = ctx.avals_out
+    out_aval = physical_aval(ctx.avals_out[0])
 
     # compute total number of elements in output array
     nitems = _np.prod(out_aval.shape, dtype=_np.int64)
@@ -112,8 +112,8 @@ def _mpi_scatter_xla_encode(ctx, x, root, comm):
     operands = (x, token)
 
     ctx_with_token = ctx.replace(
-        avals_in=(*ctx.avals_in, abstract_token),
-        avals_out=(*ctx.avals_out, abstract_token),
+        avals_in=(x_aval, abstract_token),
+        avals_out=(out_aval, abstract_token),
     )
 
     lowering_rule = ffi_lowering(
@@ -140,7 +140,6 @@ def _mpi_scatter_xla_encode(ctx, x, root, comm):
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_scatter_xla_encode_cpu = translation_rule_cpu(_mpi_scatter_xla_encode)
 mpi_scatter_xla_encode_cuda = translation_rule_cuda(_mpi_scatter_xla_encode)
 mpi_scatter_xla_encode_xpu = translation_rule_xpu(_mpi_scatter_xla_encode)
 
@@ -161,7 +160,7 @@ mpi_scatter_p.def_impl(mpi_scatter_impl)
 mpi_scatter_p.def_effectful_abstract_eval(mpi_scatter_abstract_eval)
 
 # assign to the primitive the correct encoder
-register_lowering(mpi_scatter_p, mpi_scatter_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_scatter_p, _mpi_scatter_xla_encode, platform="cpu")
 register_lowering(mpi_scatter_p, mpi_scatter_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_scatter_p, mpi_scatter_xla_encode_xpu, platform="oneapi")
 

@@ -14,14 +14,17 @@ Start by `installing a suitable version of JAX and jaxlib <https://github.com/go
 
    Much of the functionality we need has recently been added to JAX, which itself is changing frequently. Therefore, ``mpi4jax`` has somewhat strict requirements on the supported versions of JAX and jaxlib. Be prepared to upgrade!
 
-We recommend that you use ``pip`` to install mpi4jax (but a distribution is also available via ``conda`` which will work if MPI, mpi4py and mpi4jax are all installed through conda ):
+Install mpi4jax with pip or conda. For a conda installation, install MPI,
+mpi4py, and mpi4jax in the same environment through conda.
 
 .. code:: bash
 
    $ pip install mpi4jax
    $ conda install -c conda-forge mpi4jax
 
-Installing via ``pip`` requires a working installation of MPI to succeed. If you don't already have MPI and want to get started as quickly as possible, try ``conda``, which bundles the MPI library (but remember `not to mix pip and conda <https://www.anaconda.com/blog/using-pip-in-a-conda-environment>`_).
+Prebuilt wheels are available for GIL-enabled CPython 3.12 and later on Linux
+x86-64 and Apple Silicon macOS. If pip finds no compatible wheel, it builds
+mpi4jax from source.
 
 .. warning::
 
@@ -29,37 +32,43 @@ Installing via ``pip`` requires a working installation of MPI to succeed. If you
 
 And that is it! If you are familiar with MPI, you should in principle be able to get started right away. However, we recommend that you have a look at :doc:`sharp-bits`, to make sure that you are aware of some of the pitfalls of ``mpi4jax``.
 
-Selecting the MPI distribution
-------------------------------
+Building from source
+--------------------
 
-``mpi4jax`` will use the MPI distribution with which ``mpi4py`` was built.
-If ``mpi4py`` is not installed, it will be installed automatically before
-installing ``mpi4jax``.
-
-.. warning::
-
-   If ``mpi4py`` is already installed, you *must* use ``--no-build-isolation`` when installing ``mpi4jax``:
-
-   .. code:: bash
-
-      # if mpi4py and JAX are already installed
-      $ pip install nanobind
-      $ pip install mpi4jax --no-build-isolation
-
-To check which MPI library both libraries link to, run the following command in your
-prompt.
+A source build requires a C++17 compiler and an MPI development installation.
+Build from source for XPU support or to use an MPI implementation beyond those
+supported by the wheels.
 
 .. code:: bash
 
-	$ python -c "import mpi4py; print(mpi4py.get_config())"
+   $ pip install --no-binary=mpi4jax mpi4jax
 
-If you wish to use a specific MPI library (only possible when using ``pip``), it is
-usually sufficient to specify the ``MPICC`` environment variable *before* installing
-``mpi4py``.
+
+Selecting the MPI distribution
+------------------------------
+
+The prebuilt wheels use the MPI library loaded by ``mpi4py``. They support
+MPICH and Open MPI, plus Intel MPI on Linux. Use the launcher from the same
+MPI installation as ``mpi4py``.
+
+On Linux and macOS, a source build uses ``mpicc`` from your ``PATH`` by
+default. Set :envvar:`MPI4JAX_BUILD_MPICC` to choose a different wrapper. Use
+the wrapper from the same MPI installation that ``mpi4py`` loads at runtime.
+
+.. code:: bash
+
+   $ MPI4JAX_BUILD_MPICC=/path/to/mpi/bin/mpicc pip install --no-binary=mpi4jax mpi4jax
+
+To see which MPI library ``mpi4py`` loads, run the following command.
+
+.. code:: bash
+
+   $ python -c "from mpi4py import MPI; print(MPI.Get_library_version())"
 
 .. seealso::
 
-   In doubt, please refer to `the mpi4py documentation <https://mpi4py.readthedocs.io/en/stable/install.html>`_.
+   See the `mpi4py installation guide <https://mpi4py.readthedocs.io/en/stable/install.html>`_
+   for instructions on selecting the MPI library used by ``mpi4py``.
 
 
 Native Windows installation
@@ -78,47 +87,36 @@ source checkout. Then verify that both ranks can import it.
 
 .. code:: powershell
 
-   python -m pip install setuptools wheel mpi4py nanobind 'jax[cpu]'
-   python -m pip install . --no-build-isolation
+   python -m pip install 'jax[cpu]'
+   python -m pip install .
    mpiexec -n 2 python -c "from mpi4py import MPI; import mpi4jax; print(MPI.COMM_WORLD.Get_rank())"
 
 
 Installation with NVIDIA GPU support (CUDA)
 -------------------------------------------
 
-.. note::
+The Linux x86-64 wheel includes the CUDA bridge. It loads the CUDA runtime
+from an NVIDIA Python package or a system installation when first used.
 
-   There are 3 ways to install jax with CUDA support:
-   - using a pypi-distributed CUDA installation (suggested by jax developers) ``pip install -U 'jax[cuda12]'`` 
-   - using the locally-installed CUDA version, which must be compatible with jax. ``pip install -U 'jax[cuda12_local]'`` 
-   The procedure to install ``mpi4jax`` for the two situations is different.
-
-To use ``mpi4jax`` with pypi-distributed nvidia packages, which is the preferred way to install jax, you **must** install ``mpi4jax`` disabling
-the build-time-isolation in order for it to link to the libraries in the nvidia-cuda-nvcc-cu12 package. To do so, run the following command:
+To build CUDA support from source, you also need the CUDA headers and runtime
+library. For a local toolkit, set :envvar:`CUDA_ROOT` to its installation
+directory.
 
 .. code:: bash
 
-   # assuming pip install -U 'jax[cuda12]' has been run
-   $ pip install nanobind
-   $ pip install mpi4jax --no-build-isolation
+   $ CUDA_ROOT=/usr/local/cuda pip install --no-binary=mpi4jax mpi4jax
 
-Alternatively, if you want to install ``mpi4jax`` with a locally-installed CUDA version, you can run the following command we need 
-to be able to locate the CUDA headers on your system. If they are not detected automatically, you can set the environment 
-variable :envvar:`CUDA_ROOT` when installing ``mpi4jax``::
+If you use the NVIDIA packages installed by ``jax[cuda12]``, install the
+build dependencies first and use ``--no-build-isolation`` so the build can
+find those packages in your Python environment.
 
-   $ CUDA_ROOT=/usr/local/cuda pip install --no-build-isolation mpi4jax
+.. code:: bash
 
-This is sufficient for most situations. However, ``mpi4jax`` will copy all data from GPU to CPU and back before and after invoking MPI.
+   $ pip install hatchling hatch-vcs 'setuptools>=82.0.1' mpi4py nanobind
+   $ pip install --no-binary=mpi4jax --no-build-isolation mpi4jax
 
-If this is a bottleneck in your application, you can build MPI with CUDA support and *communicate directly from GPU memory*. This requires that you re-build the entire stack:
-
-- Your MPI library, e.g. `OpenMPI <https://www.open-mpi.org/faq/?category=buildcuda>`_, with CUDA support.
-- ``mpi4py``, linked to your CUDA-enabled MPI installation.
-- ``mpi4jax``, using the correct ``mpi4py`` installation.
-
-.. seealso::
-
-   Read :ref:`here <gpu-usage>` on how to use zero-copy GPU communication after installation.
+To pass GPU buffers directly to MPI, use a CUDA-aware MPI installation with
+``mpi4py``. See :ref:`gpu-usage` for capability detection and overrides.
 
 
 Installation with Intel GPU/XPU support
@@ -138,3 +136,11 @@ By default, ``mpi4jax`` copies data through host memory before passing it to MPI
    Read :ref:`here <xpu-usage>` on how to use zero-copy XPU communication after installation.
 
 An example setup is found in the `mpi4jax test suite <https://github.com/mpi4jax/mpi4jax/tree/main/.github/workflows/build-xpu-ext.yml>`__.
+
+If oneAPI is installed and you only need CPU or CUDA support, set
+:envvar:`MPI4JAX_BUILD_SYCL` to ``0`` to skip the XPU extension when building
+from source.
+
+.. code:: bash
+
+   $ MPI4JAX_BUILD_SYCL=0 python -m pip install --no-binary=mpi4jax mpi4jax

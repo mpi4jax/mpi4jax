@@ -1,3 +1,66 @@
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.5", "setuptools>=82.0.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mpi4jax"
+dynamic = ["version"]
+description = "Zero-copy MPI communication of JAX arrays, for turbo-charged HPC applications in Python ⚡"
+readme = "README.rst"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE.md"]
+authors = [{name = "Filippo Vicentini", email = "filippovicentini@gmail.com"}]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C++",
+    "Environment :: GPU :: NVIDIA CUDA",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Unix",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = ["mpi4py>=3.0.1", "numpy", "jax>=0.6.2"]
+
+[project.urls]
+Homepage = "https://github.com/mpi4jax/mpi4jax"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=6",
+    "pytest-cov>=2.10.1",
+    "coverage[toml]>=5",
+    "pre-commit",
+    "black==23.9",
+    "flake8==3.9.2",
+    "tqdm>=4.52",
+]
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0+unknown"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["*.so", "*.pyd", "/mpi4jax/_src/_latest_jax_version.txt"]
+include = [
+    "/hatch_build.py",
+    "/mpi4jax",
+    "/tests",
+    "/examples",
+    "/pyproject.toml",
+    "/README.rst",
+    "/LICENSE.md",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["mpi4jax"]
+dev-mode-dirs = ["."]
+exclude = ["*.cpp", "*.h", "*.so", "*.pyd", "/mpi4jax/_src/_latest_jax_version.txt"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+dependencies = ["mpi4py>=3.0.1", "nanobind>=2.0.0", "jax>=0.6.2"]
+
 [tool.pytest.ini_options]
 testpaths = [
     "tests",
@@ -9,9 +72,6 @@ branch = true
 parallel = true
 command_line = "-m pytest tests/"
 source = ["mpi4jax"]
-omit = [
-  "mpi4jax/_version.py",
-]
 
 
 [tool.black]
@@ -32,21 +92,5 @@ exclude = '''
     | build
     | dist
   )/
-  | versioneer\.py
-  | mpi4jax/_version\.py
 )
 '''
-
-
-# Build requirements
-# (for runtime requirements see setup.py)
-
-[build-system]
-requires = [
-  "setuptools>=82.0.1",
-  "wheel",
-  "mpi4py>=3.0.1",
-  "nanobind>=2.0.0",
-  "jax>=0.6.2",
-]
-build-backend = "setuptools.build_meta"

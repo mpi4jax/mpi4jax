@@ -19,13 +19,13 @@ from mpi4jax._src.utils import (
 )
 from mpi4jax._src.jax_compat import (
     abstract_token,
+    physical_aval,
     register_lowering,
     get_token_effect,
     set_token_effect,
     Primitive,
 )
 from mpi4jax._src.decorators import (
-    translation_rule_cpu,
     translation_rule_cuda,
     translation_rule_xpu,
 )
@@ -83,11 +83,11 @@ def _mpi_alltoall_xla_encode(ctx, x, comm):
     comm = unpack_hashable(comm)
 
     x_aval, *_ = ctx.avals_in
+    assert x_aval.shape[0] == comm.Get_size()
+    x_aval = physical_aval(x_aval)
     x_nptype = x_aval.dtype
 
     # compute total number of elements in array
-    size = comm.Get_size()
-    assert x_aval.shape[0] == size
     nitems_per_proc = _np.prod(x_aval.shape[1:], dtype=_np.int64)
     dtype_handle = _np.int64(to_dtype_handle(x_nptype))
 
@@ -97,8 +97,8 @@ def _mpi_alltoall_xla_encode(ctx, x, comm):
     # Extend ctx to include token in avals (needed for ffi_lowering to derive
     # correct layouts and result types from abstract values)
     ctx_with_token = ctx.replace(
-        avals_in=(*ctx.avals_in, abstract_token),
-        avals_out=(*ctx.avals_out, abstract_token),
+        avals_in=(x_aval, abstract_token),
+        avals_out=(physical_aval(ctx.avals_out[0]), abstract_token),
     )
 
     # ffi_lowering will derive operand_layouts, result_layouts, and result_types
@@ -126,7 +126,6 @@ def _mpi_alltoall_xla_encode(ctx, x, comm):
 
 
 # Platform-specific lowering rules (all use the same FFI implementation)
-mpi_alltoall_xla_encode_cpu = translation_rule_cpu(_mpi_alltoall_xla_encode)
 mpi_alltoall_xla_encode_cuda = translation_rule_cuda(_mpi_alltoall_xla_encode)
 mpi_alltoall_xla_encode_xpu = translation_rule_xpu(_mpi_alltoall_xla_encode)
 
@@ -140,7 +139,7 @@ mpi_alltoall_p.def_impl(mpi_alltoall_impl)
 mpi_alltoall_p.def_effectful_abstract_eval(mpi_alltoall_abstract_eval)
 
 # assign to the primitive the correct encoder
-register_lowering(mpi_alltoall_p, mpi_alltoall_xla_encode_cpu, platform="cpu")
+register_lowering(mpi_alltoall_p, _mpi_alltoall_xla_encode, platform="cpu")
 register_lowering(mpi_alltoall_p, mpi_alltoall_xla_encode_cuda, platform="cuda")
 register_lowering(mpi_alltoall_p, mpi_alltoall_xla_encode_xpu, platform="oneapi")
 

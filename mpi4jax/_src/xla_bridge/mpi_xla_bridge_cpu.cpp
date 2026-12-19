@@ -512,8 +512,16 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
 // ============================================================================
 // Nanobind module definition
 // ============================================================================
-NB_MODULE(mpi_xla_bridge_cpu, m) {
+#ifndef MPI4JAX_MODULE_NAME
+#define MPI4JAX_MODULE_NAME mpi_xla_bridge_cpu
+#endif
+
+NB_MODULE(MPI4JAX_MODULE_NAME, m) {
     m.doc() = "mpi4jax CPU XLA bridge using FFI API";
+
+#ifdef MPI4JAX_RUNTIME_MPI
+    load_mpi_symbols();
+#endif
 
     // Register logging functions
     MPI4JAX_REGISTER_LOGGING(m);
@@ -531,6 +539,19 @@ NB_MODULE(mpi_xla_bridge_cpu, m) {
     mpi_abi["comm_world_handle"] = abi_info.comm_world_handle;
     mpi_abi["mpi_library_version"] = abi_info.mpi_library_version;
     m.attr("MPI_ABI_INFO") = mpi_abi;
+
+    // Use the accelerator IDs from the MPI headers for MPIX_GPU_query_support.
+    nb::dict mpi_gpu_types;
+#ifdef MPIX_GPU_SUPPORT_CUDA
+    mpi_gpu_types["CUDA"] = MPIX_GPU_SUPPORT_CUDA;
+#endif
+#ifdef MPIX_GPU_SUPPORT_HIP
+    mpi_gpu_types["HIP"] = MPIX_GPU_SUPPORT_HIP;
+#endif
+#ifdef MPIX_GPU_SUPPORT_ZE
+    mpi_gpu_types["Level Zero"] = MPIX_GPU_SUPPORT_ZE;
+#endif
+    m.attr("MPI_GPU_TYPES") = mpi_gpu_types;
 
     // Register FFI targets
     nb::dict ffi_targets;

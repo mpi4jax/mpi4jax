@@ -4,7 +4,7 @@
 // Uses shared code from mpi_ops_common.h for MPI wrappers and utilities.
 // CUDA-specific code handles COPY_TO_HOST mode for non-GPU-aware MPI.
 
-#include <cuda_runtime.h>
+#include <cuda_runtime_api.h>
 
 // Shared mpi4jax header with MPI wrappers and utilities
 #include "mpi_ops_common.h"
@@ -12,6 +12,23 @@
 namespace ffi = xla::ffi;
 
 namespace mpi4jax {
+
+#ifdef MPI4JAX_RUNTIME_MPI
+static decltype(&::cudaMemcpyAsync) cudaMemcpyAsync;
+static decltype(&::cudaStreamSynchronize) cudaStreamSynchronize;
+static decltype(&::cudaGetErrorName) cudaGetErrorName;
+static decltype(&::cudaGetErrorString) cudaGetErrorString;
+
+static void load_cuda_symbols(uintptr_t handle) {
+    auto* library = reinterpret_cast<void*>(handle);
+    cudaMemcpyAsync = resolve_symbol<decltype(cudaMemcpyAsync)>(library, "cudaMemcpyAsync");
+    cudaStreamSynchronize = resolve_symbol<decltype(cudaStreamSynchronize)>(
+        library, "cudaStreamSynchronize"
+    );
+    cudaGetErrorName = resolve_symbol<decltype(cudaGetErrorName)>(library, "cudaGetErrorName");
+    cudaGetErrorString = resolve_symbol<decltype(cudaGetErrorString)>(library, "cudaGetErrorString");
+}
+#endif
 
 // ============================================================================
 // Global configuration
@@ -338,10 +355,7 @@ ffi::Error mpi_bcast_ffi_cuda_impl(
             mpi_bcast(in_data, static_cast<int>(nitems), dtype, static_cast<int>(root), comm,
                       CUDA_DEVICE_TAG);
         } else {
-            // Non-root: copy input to output first, then receive in output
-            int dtype_size;
-            MPI_Type_size(dtype, &dtype_size);
-            std::memcpy(out_data, in_data, static_cast<size_t>(nitems) * dtype_size);
+            // Non-root: receive directly into output buffer
             mpi_bcast(out_data, static_cast<int>(nitems), dtype, static_cast<int>(root), comm,
                       CUDA_DEVICE_TAG);
         }
@@ -850,8 +864,17 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(
 // ============================================================================
 // nanobind module definition
 // ============================================================================
-NB_MODULE(mpi_xla_bridge_cuda, m) {
+#ifndef MPI4JAX_MODULE_NAME
+#define MPI4JAX_MODULE_NAME mpi_xla_bridge_cuda
+#endif
+
+NB_MODULE(MPI4JAX_MODULE_NAME, m) {
     m.doc() = "C++ MPI XLA bridge for CUDA (nanobind) with XLA FFI support";
+
+#ifdef MPI4JAX_RUNTIME_MPI
+    load_mpi_symbols();
+    m.def("load_cuda_symbols", &load_cuda_symbols);
+#endif
 
     // Logging control (uses shared functions from mpi_ops_common.h)
     MPI4JAX_REGISTER_LOGGING(m);

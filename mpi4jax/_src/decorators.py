@@ -1,9 +1,15 @@
 import os
 import warnings
 import functools
+from threading import Lock
+
+from mpi4py import MPI
+
+from .mpi_capabilities import query_cuda_support
 
 # global variables to keep track of state
 _cuda_mpi_setup_done = False
+_cuda_mpi_setup_lock = Lock()
 _sycl_mpi_setup_done = False
 
 
@@ -35,33 +41,48 @@ def _is_falsy(str_val):
     return str_val.lower() in ("false", "0", "off")
 
 
+def cuda_mpi_policy(report_cuda_support):
+    override = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
+    enabled = _is_truthy(override)
+    if enabled or _is_falsy(override):
+        return enabled, f"MPI4JAX_USE_CUDA_MPI={override}"
+
+    supported = report_cuda_support()
+    if supported is None:
+        return False, "MPIX_Query_cuda_support unavailable"
+    return supported, "MPIX_Query_cuda_support"
+
+
 def setup_cuda_mpi():
     global _cuda_mpi_setup_done
 
-    if _cuda_mpi_setup_done:
-        return
+    with _cuda_mpi_setup_lock:
+        if _cuda_mpi_setup_done:
+            return
 
-    _cuda_mpi_setup_done = True
+        has_cuda_mpi, _ = cuda_mpi_policy(query_cuda_support)
 
-    cuda_copy_behavior = os.getenv("MPI4JAX_USE_CUDA_MPI", "")
+        from .xla_bridge import mpi_xla_bridge_cuda
 
-    if _is_truthy(cuda_copy_behavior):
-        has_cuda_mpi = True
-    elif _is_falsy(cuda_copy_behavior):
-        has_cuda_mpi = False
-    else:
-        has_cuda_mpi = False
-        warn_msg = (
-            "Not using CUDA-enabled MPI. "
-            "If you are sure that your MPI library is built with CUDA support, "
-            "set MPI4JAX_USE_CUDA_MPI=1. To silence this warning, "
-            "set MPI4JAX_USE_CUDA_MPI=0."
+        if hasattr(mpi_xla_bridge_cuda, "load_cuda_symbols"):
+            from .cuda_runtime import load_cudart
+
+            mpi_xla_bridge_cuda.load_cuda_symbols(load_cudart()._handle)
+
+        mpi_xla_bridge_cuda.set_copy_to_host(not has_cuda_mpi)
+        _cuda_mpi_setup_done = True
+
+    if (
+        has_cuda_mpi
+        and MPI.get_vendor()[0] == "Intel MPI"
+        and "I_MPI_OFFLOAD_IPC" not in os.environ
+    ):
+        warnings.warn(
+            "Intel MPI's default GPU IPC transport can fail with JAX CUDA arrays. "
+            "If you encounter a CUDA IPC error, set I_MPI_OFFLOAD_IPC=0 "
+            "before launching MPI.",
+            stacklevel=2,
         )
-        warnings.warn(warn_msg)
-
-    from .xla_bridge import mpi_xla_bridge_cuda
-
-    mpi_xla_bridge_cuda.set_copy_to_host(not has_cuda_mpi)
 
 
 def setup_sycl_mpi():
@@ -91,25 +112,6 @@ def setup_sycl_mpi():
     from .xla_bridge import mpi_xla_bridge_xpu
 
     mpi_xla_bridge_xpu.set_copy_to_host(not has_sycl_mpi)
-
-
-def translation_rule_cpu(func):
-    """XLA primitive translation rule on CPU for mpi4jax custom calls.
-
-    This runs generic setup and boilerplate functions.
-    """
-    # NOTE: currently does nothing, but we keep it for consistency
-
-    # functions to call before running the translation rule
-    setup_funcs = ()
-
-    @functools.wraps(func)
-    def wrapped(*args, **kwargs):
-        for f in setup_funcs:
-            f()
-        return func(*args, **kwargs)
-
-    return wrapped
 
 
 def translation_rule_cuda(func):

@@ -25,27 +25,41 @@ Instead, you need to use the returned array from :func:`mpi4jax.recv`:
     recv_arr = jnp.zeros((10, 10))
     recv_arr, _ = mpi4jax.recv(recv_arr, comm=comm)
 
+Typed random keys
+-----------------
+
+Operations that move data, such as :func:`mpi4jax.bcast` and
+:func:`mpi4jax.allgather`, preserve the dtype of keys created by
+``jax.random.key``. Use the same key implementation on every participating
+rank. MPI reductions require numeric arrays.
+
 .. _gpu-usage:
 
 Using CUDA MPI
 --------------
 
-``mpi4jax`` is able to communicate data directly from and to GPU memory. :doc:`This requires that MPI, JAX, and mpi4jax are built with CUDA support. <installation>`
+When JAX and mpi4jax have CUDA support, mpi4jax asks the running MPI library
+whether it accepts CUDA buffers. If the library reports support, mpi4jax passes
+GPU buffers directly to MPI. Otherwise, it stages data through host memory.
 
-Currently, we cannot detect whether MPI was built with CUDA support.
-Therefore, by default, ``mpi4jax`` will not read directly from GPU
-memory, but instead copy to the CPU and back.
+Set ``MPI4JAX_USE_CUDA_MPI=0`` to force host staging. If your MPI library supports
+CUDA buffers and does not expose a capability query, set
+``MPI4JAX_USE_CUDA_MPI=1`` to pass device buffers directly.
 
-If you are certain that the underlying MPI library was built with CUDA
-support, you can set the following environment variable:
+To see which MPI library mpi4py loaded and which CUDA buffer mode mpi4jax would
+select, run this command in the same environment as your MPI job.
 
 .. code:: bash
 
-   $ export MPI4JAX_USE_CUDA_MPI=1
+   python -m mpi4jax.diagnostics
 
-Data will then be copied directly from GPU to GPU. If your MPI library
-does not have CUDA support, you will receive a segmentation fault when
-trying to access GPU memory.
+The report includes the MPI library's CUDA, HIP, and Level Zero capabilities.
+``unknown`` means the diagnostic could not get a result from the library.
+The command queries capabilities without transferring GPU buffers.
+
+If Intel MPI reports a CUDA IPC error such as ``cuIpcGetMemHandle``, set
+``I_MPI_OFFLOAD_IPC=0`` before launching MPI. This disables Intel MPI's
+intra-node GPU IPC transport.
 
 .. _xpu-usage:
 
