@@ -576,7 +576,7 @@ if __name__ == "__main__":
         sys.exit(0)
 
     # copy solution to mpi_rank 0
-    full_sol_arr, _ = mpi4jax.gather(jnp.asarray(sol), root=0, comm=mpi_comm)
+    full_sol_arr = mpi4jax.gather(jnp.asarray(sol), root=0, comm=mpi_comm)
 
     if mpi_rank == 0:
         # full_sol_arr has shape (nproc, time, nvars, ny, nx)

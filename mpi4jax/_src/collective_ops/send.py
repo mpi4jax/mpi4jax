@@ -124,4 +124,4 @@ mpi_send_p.def_effectful_abstract_eval(mpi_send_abstract_eval)
 # assign to the primitive the correct encoder
 register_lowering(mpi_send_p, _mpi_send_xla_encode, platform="cpu")
 register_lowering(mpi_send_p, mpi_send_xla_encode_cuda, platform="cuda")
-register_lowering(mpi_send_p, mpi_send_xla_encode_xpu, platform="xpu")
+register_lowering(mpi_send_p, mpi_send_xla_encode_xpu, platform="oneapi")

@@ -42,6 +42,9 @@ def run_in_subprocess(code, test_file, timeout=10):
         LD_LIBRARY_PATH=os.getenv("LD_LIBRARY_PATH", ""),
     )
 
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+
     # non-standard Intel MPI env var for libfabric.
     if "FI_PROVIDER_PATH" in os.environ:
         env["FI_PROVIDER_PATH"] = os.getenv("FI_PROVIDER_PATH")

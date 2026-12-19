@@ -302,4 +302,4 @@ ad.primitive_transposes[mpi_sendrecv_p] = mpi_sendrecv_transpose_rule
 # assign to the primitive the correct encoder
 register_lowering(mpi_sendrecv_p, _mpi_sendrecv_xla_encode, platform="cpu")
 register_lowering(mpi_sendrecv_p, mpi_sendrecv_xla_encode_cuda, platform="cuda")
-register_lowering(mpi_sendrecv_p, mpi_sendrecv_xla_encode_xpu, platform="xpu")
+register_lowering(mpi_sendrecv_p, mpi_sendrecv_xla_encode_xpu, platform="oneapi")

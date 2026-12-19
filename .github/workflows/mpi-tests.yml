@@ -91,3 +91,34 @@ jobs:
         timeout-minutes: 5
         run: |
           mpirun -v -np 2 pytest .
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - uses: mpi4py/setup-mpi@v1
+        with:
+          mpi: msmpi
+
+      - name: Build and install mpi4jax
+        run: |
+          python -m pip install hatchling hatch-vcs "setuptools>=82.0.1" mpi4py nanobind pytest
+          python -m pip install 'jax[cpu]' -c mpi4jax/_src/_latest_jax_version.txt
+          python -m pip install . --no-build-isolation
+
+      - name: Single-rank CPU tests
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 5
+        run: python -m pytest "$env:GITHUB_WORKSPACE/tests"
+
+      - name: Two-rank CPU tests
+        working-directory: ${{ runner.temp }}
+        timeout-minutes: 5
+        run: mpiexec -n 2 python -m pytest "$env:GITHUB_WORKSPACE/tests"

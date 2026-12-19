@@ -131,4 +131,4 @@ mpi_allgather_p.def_effectful_abstract_eval(mpi_allgather_abstract_eval)
 
 register_lowering(mpi_allgather_p, _mpi_allgather_xla_encode, platform="cpu")
 register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_cuda, platform="cuda")
-register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_xpu, platform="xpu")
+register_lowering(mpi_allgather_p, mpi_allgather_xla_encode_xpu, platform="oneapi")

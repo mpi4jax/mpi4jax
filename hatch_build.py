@@ -72,6 +72,21 @@ class BridgeBuildExt(build_ext):
                 self.build_temp = build_temp
             return
 
+        if sys.platform == "win32":
+            include_dir = os.environ.get("MSMPI_INC")
+            lib_dir = os.environ.get("MSMPI_LIB64")
+            if not include_dir or not lib_dir:
+                raise RuntimeError(
+                    "Building mpi4jax on Windows requires the x64 Microsoft MPI SDK. "
+                    "Set MSMPI_INC and MSMPI_LIB64 to its include and library paths."
+                )
+            for extension in self.extensions:
+                extension.include_dirs.append(include_dir)
+                extension.library_dirs.append(lib_dir)
+                extension.libraries.append("msmpi")
+                extension.extra_compile_args = ["/std:c++17", "/Zc:__cplusplus"]
+            return super().build_extensions()
+
         mpi_compiler = shutil.which(os.environ.get("MPI4JAX_BUILD_MPICC", "mpicc"))
         if mpi_compiler is None:
             raise RuntimeError(
@@ -305,6 +320,9 @@ def get_extensions(mpi_abi_includes):
         ]
 
     extensions = [get_bridge_extension("cpu", include_dirs)]
+    if sys.platform == "win32":
+        return extensions
+
     cuda_info = get_cuda_info()
 
     if cuda_info["compile"] and cuda_info["libdirs"]:
