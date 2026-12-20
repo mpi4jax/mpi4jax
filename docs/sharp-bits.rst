@@ -158,6 +158,9 @@ The simplest solution is therefore to stick to *either* ``mpi4py`` *or* ``mpi4ja
 Debugging a hang
 ----------------
 
+JAX dispatches work asynchronously, so the Python line where a program
+stalls may be waiting on an earlier MPI call.
+
 Call ``jax.effects_barrier()`` on each rank after a suspect operation to
 wait for pending JAX effects. Rerun with ``MPI4JAX_DEBUG=1`` to log when
 each MPI call starts and finishes. For example, run the

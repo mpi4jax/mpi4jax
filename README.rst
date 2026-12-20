@@ -7,7 +7,7 @@
 |JOSS paper| |PyPI Version| |Conda Version| |Tests| |codecov| |Documentation Status|
 
 ``mpi4jax`` enables zero-copy, multi-host communication of `JAX <https://jax.readthedocs.io/>`_ arrays, even from jitted code and from GPU memory.
-See the `automatic differentiation example <https://mpi4jax.readthedocs.org/en/latest/usage.html#automatic-differentiation>`_ for differentiating through MPI communication.
+You can also `differentiate functions that communicate across MPI ranks <https://mpi4jax.readthedocs.org/en/latest/usage.html#automatic-differentiation>`_.
 
 
 But why?

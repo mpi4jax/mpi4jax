@@ -100,8 +100,8 @@ A receive from ``MPI.PROC_NULL`` with :func:`~mpi4jax.recv` or
 Automatic differentiation
 -------------------------
 
-Rank 1 computes a loss from a value it receives from rank 0. Run this
-example on both ranks to see where its gradient goes.
+A loss on one rank can depend on an input held by another rank. In this
+example, rank 0 sends a value to rank 1, which uses it to compute its loss.
 
 .. code-block:: python
 
@@ -161,8 +161,9 @@ If a differentiated call hangs, run the function without AD first, then
 Summing gradients across ranks
 ++++++++++++++++++++++++++++++
 
-Append this to the example to compare the two pullbacks for
-``allreduce(..., MPI.SUM)``.
+An ``MPI.SUM`` allreduce gives every rank the same total. Each rank can
+then use that total in its own loss. Append the following to the two-rank
+example to see how ``sum_cotangents`` changes the gradient.
 
 .. code-block:: python
 

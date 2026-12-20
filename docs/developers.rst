@@ -66,5 +66,6 @@ in the repository root. Then, all changes will be validated automatically before
 Debugging
 ---------
 
-See :ref:`debugging-a-hang` for MPI call logging and tips for comparing
-communication across ranks.
+When an MPI test hangs, compare the calls made by each rank. The
+:ref:`debugging-a-hang` walkthrough shows how to enable MPI logging and
+read the output.

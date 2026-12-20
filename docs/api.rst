@@ -83,5 +83,6 @@ sendrecv
 Checkpointing
 -------------
 
-Wrap local compute kernels in ``jax.checkpoint`` and keep MPI calls
-outside the checkpointed functions.
+Checkpointing can save memory when a differentiated simulation does
+substantial local work between MPI exchanges. Wrap local compute kernels
+in ``jax.checkpoint`` and keep MPI calls outside the checkpointed functions.
