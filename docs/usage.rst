@@ -115,7 +115,7 @@ receive as long as every real message has a matching call.
 Automatic differentiation
 -------------------------
 
-In a simulation split across ranks, a local stencil can depend on a
+In a program split across ranks, a local stencil can depend on a
 neighbor's boundary data. You can use JAX to differentiate through the
 exchange. In this two-cell example, rank 1 computes the difference
 across the interface using the value sent by rank 0.
