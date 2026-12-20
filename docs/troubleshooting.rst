@@ -6,7 +6,14 @@ Troubleshooting
 Debugging a hang
 ----------------
 
-Start by finding the last MPI call on each rank. Set ``MPI4JAX_DEBUG=1``
+mpi4jax warns once on standard error when a blocking call is still waiting
+after 60 seconds. The warning identifies the MPI operation, world rank,
+communicator rank, and any relevant peers, tags, roots, or item counts.
+A slow rank can trigger the warning even if the call eventually completes.
+Set ``MPI4JAX_WARN_AFTER`` to change the threshold in seconds, including
+fractional seconds, or set it to ``0`` to disable the warning.
+
+To find the last MPI call on each rank, set ``MPI4JAX_DEBUG=1``
 when launching the job to log when each mpi4jax call starts and finishes.
 For example, to trace the :ref:`two-rank stencil <two-rank-ad-example>`,
 run this command.
