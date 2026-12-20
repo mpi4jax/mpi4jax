@@ -153,6 +153,84 @@ The simplest solution is therefore to stick to *either* ``mpi4py`` *or* ``mpi4ja
     comm_jax.Free()
 
 
+Automatic differentiation
+-------------------------
+
+The backward pass can introduce MPI messages of its own. For a reduction,
+the gradient also depends on how the ranks' losses make up the objective.
+
+.. _ad-matching-mpi-calls:
+
+Missing derivative messages
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A forward exchange can complete even if JAX skips part of the backward
+exchange. In the :ref:`two-rank AD example <two-rank-ad-example>`, a
+constant receive template can make rank 1's receive appear independent
+of the differentiated inputs. Rank 0 then waits for a cotangent that
+rank 1 never sends. Pass ``x`` as the template on rank 1 to keep the
+exchange in the trace.
+
+.. code-block:: diff
+
+    - return 2 * mpi4jax.recv(jnp.zeros_like(x), source=0, tag=7, comm=comm)
+    + return 2 * mpi4jax.recv(x, source=0, tag=7, comm=comm)
+
+An MPI call that needs a derivative exchange must depend on a
+differentiated input on that rank. This applies to ``jax.grad`` and
+``jax.jvp``, including shape-only inputs such as a non-root
+``scatter`` buffer. Run the differentiated function on every participating
+rank and call any communicating pullback the same number of times,
+even on ranks that supply zero cotangents.
+
+If an exchange needs constant buffers, wrap it in ``jax.custom_vjp`` and
+write the backward communication explicitly. On each participating rank,
+pass a differentiated input to the wrapper and use its result in the
+differentiated computation.
+
+If AD introduces a hang, run the function without AD first, then
+:ref:`compare the MPI calls <debugging-a-hang>` in the failing run.
+
+.. _ad-sum-cotangents:
+
+Summing cotangents across ranks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An ``MPI.SUM`` allreduce gives every rank the same total. Each rank can
+then use that total in its own loss. Run this example on two ranks to see
+how ``sum_cotangents`` changes the gradient.
+
+.. code-block:: python
+
+    from mpi4py import MPI
+    import jax
+    import mpi4jax
+
+    comm = MPI.COMM_WORLD.Dup()
+    rank = comm.Get_rank()
+    assert comm.Get_size() == 2
+
+    def local_loss(x, sum_cotangents=False):
+        total = mpi4jax.allreduce(x, MPI.SUM, comm=comm, sum_cotangents=sum_cotangents)
+        return (rank + 1) * total
+
+    x = float(rank + 1)
+    local = jax.grad(local_loss)(x)
+    combined = jax.grad(local_loss)(x, sum_cotangents=True)
+    print(f"rank {rank}: default={local}, summed={combined}")
+    # rank 0: default=1.0, summed=3.0
+    # rank 1: default=2.0, summed=3.0
+
+The default passes through each rank's cotangent. If every rank computes
+the same loss from ``total``, such as ``total**2``, that gives the gradient
+of one copy. In this example the two losses sum to ``3 * total``, so
+``sum_cotangents=True`` gives the global derivative of 3 on both ranks.
+
+Nonlinear ``allreduce`` rules already sum contributions from all ranks.
+If you use a summing pullback for a replicated loss, divide the loss on
+each rank by the communicator size to count it once.
+
+
 .. _debugging-a-hang:
 
 Debugging a hang
