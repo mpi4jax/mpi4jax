@@ -6,68 +6,111 @@
 
 |JOSS paper| |PyPI Version| |Conda Version| |Tests| |codecov| |Documentation Status|
 
-``mpi4jax`` enables zero-copy, multi-host communication of `JAX <https://jax.readthedocs.io/>`_ arrays, even from jitted code and from GPU memory.
-You can also `differentiate functions that communicate across MPI ranks <https://mpi4jax.readthedocs.org/en/latest/usage.html#automatic-differentiation>`_.
+``mpi4jax`` brings MPI communication to `JAX <https://docs.jax.dev/>`_ arrays
+inside ``jax.jit``, with forward- and reverse-mode automatic differentiation
+through MPI calls.
 
 
-But why?
---------
+What you can build
+------------------
 
-The JAX framework `has great performance for scientific computing workloads <https://github.com/dionhaefner/pyhpc-benchmarks>`_, but its `multi-host capabilities <https://jax.readthedocs.io/en/latest/jax.html#jax.pmap>`_ are still limited.
-
-With ``mpi4jax``, you can scale your JAX-based simulations to *entire CPU and GPU clusters* (without ever leaving ``jax.jit``).
+* **Differentiable MPI solvers.** Fit model parameters or boundary conditions
+  from observations by differentiating through exchanges between ranks. The
+  two-rank example below fits a boundary value with one gradient step.
+* **Distributed simulations.** Split a grid across MPI ranks and exchange halo
+  cells inside a jitted time step. The `shallow-water demo
+  <https://mpi4jax.readthedocs.io/en/latest/shallow-water.html>`_ shows a full
+  solver and an animation of its output.
 
 
 Installation
 ------------
 
-``mpi4jax`` is available through ``pip`` and ``conda``:
-
 .. code:: bash
 
-   $ pip install mpi4jax                     # Pip
-   $ conda install -c conda-forge mpi4jax    # conda
+   pip install mpi4jax
 
-The Linux x86-64 wheel includes CUDA support. Use ``pip install --no-binary=mpi4jax mpi4jax``
-to force a source build. See the `installation guide <https://mpi4jax.readthedocs.io/en/latest/installation.html>`_
-for build prerequisites and instructions for choosing an MPI or CUDA installation.
+For conda, use ``conda install -c conda-forge mpi4jax``. Run MPI jobs with the
+launcher from the same MPI installation that ``mpi4py`` loads.
+
+The Linux x86-64 wheel includes CUDA support. With CUDA-aware MPI, mpi4jax can
+pass GPU buffers directly to MPI. See the `installation guide
+<https://mpi4jax.readthedocs.io/en/latest/installation.html>`_ for choosing an
+MPI library, building from source, and configuring accelerators.
 
 
-Example usage
--------------
+Fit a boundary value across MPI ranks
+-------------------------------------
+
+Two ranks each hold one cell value. Rank 1 measures the difference between its
+cell and rank 0's cell, then compares it with a target of 3. Rank 0 uses the
+gradient from that loss to update its own value.
 
 .. code:: python
 
-   from mpi4py import MPI
    import jax
    import jax.numpy as jnp
+   from mpi4py import MPI
+
    import mpi4jax
 
    comm = MPI.COMM_WORLD
+   if comm.Get_size() != 2:
+       raise SystemExit("Run this example with two MPI ranks.")
    rank = comm.Get_rank()
 
-   @jax.jit
-   def foo(arr):
-      arr = arr + rank
-      arr_sum = mpi4jax.allreduce(arr, op=MPI.SUM, comm=comm)
-      return arr_sum
+   def loss(value):
+       if rank == 0:
+           mpi4jax.send(value, dest=1, tag=0, comm=comm)
+           return jnp.zeros_like(value)
+       left = mpi4jax.recv(value, source=0, tag=0, comm=comm)
+       difference = value - left
+       return 0.5 * (difference - 3.0) ** 2
 
-   a = jnp.zeros((3, 3))
-   result = foo(a)
-
+   value = jnp.array(float(rank + 1))
+   gradient = jax.jit(jax.grad(loss))(value).block_until_ready()
    if rank == 0:
-      print(result)
+       updated = value - 0.5 * gradient
+       print(f"Gradient {gradient:.1f}, updated left value {updated:.1f}")
 
-Running this script on 4 processes gives:
+Save this as ``fit_boundary.py`` and run it with two ranks. If your installed
+release predates MPI autodiff, run ``python -m pip install .`` from a checkout
+of this repository first.
 
-.. code:: bash
+.. code:: console
 
-   $ mpirun -n 4 python example.py
-   [[6. 6. 6.]
-    [6. 6. 6.]
-    [6. 6. 6.]]
+   $ mpirun -n 2 python fit_boundary.py
+   Gradient 2.0, updated left value 0.0
 
-``allreduce`` is just one example of the MPI primitives you can use. `See all supported operations here <https://mpi4jax.readthedocs.org/en/latest/api.html>`_.
+The forward pass sends the left cell value to rank 1. In the backward pass,
+rank 0 receives a gradient of 2 even though its local loss is zero. The update
+increases the difference from 1 to 2, closer to the target of 3.
+
+Both ranks run ``jax.grad`` so the backward exchange can complete. Rank 1
+passes its differentiated input as the receive template so JAX includes the
+receive in the gradient computation. The
+`AD guide <https://mpi4jax.readthedocs.io/en/latest/usage.html#automatic-differentiation>`_
+covers how to match communication in both passes. For more operations, see the
+`API reference <https://mpi4jax.readthedocs.io/en/latest/api.html>`_.
+
+
+When to use mpi4jax
+-------------------
+
+* **Use mpi4jax for an MPI decomposition.** Each rank can run its own jitted
+  code on local arrays, call collectives on ``mpi4py`` subcommunicators, and
+  exchange tagged messages with specific peers. Your application matches the
+  sends and receives and orders the collectives.
+* **Use JAX collectives for a device mesh.** JAX can insert collectives for
+  sharded arrays. With ``jax.shard_map``, you can also write them explicitly,
+  such as ``jax.lax.psum`` for a sum across a mesh axis or ``jax.lax.ppermute``
+  for a fixed neighbor exchange. See the `JAX guide to manual parallelism
+  <https://docs.jax.dev/en/latest/201/shard-map.html>`_.
+* **Use XLA's MPI backend to run JAX collectives over MPI on CPU.** Set
+  ``JAX_CPU_COLLECTIVES_IMPLEMENTATION=mpi`` in a JAX build with MPI support.
+  The program still uses the device-mesh model. See the `JAX CPU collectives
+  setting <https://docs.jax.dev/en/latest/config_options.html#cpu-collectives-implementation>`_.
+
 
 Community guidelines
 --------------------
