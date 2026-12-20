@@ -279,6 +279,7 @@ def get_bridge_extension(
         # mpicc may use a C compiler for linking.
         libraries.append("stdc++")
 
+    thread_flags = ["-pthread"] if sys.platform.startswith("linux") else []
     return Extension(
         name=f"{CPP_SUBMODULE_NAME}.{module}",
         sources=[
@@ -289,7 +290,8 @@ def get_bridge_extension(
         include_dirs=include_dirs,
         libraries=libraries,
         language="c++",
-        extra_compile_args=["-std=c++17", "-fvisibility=hidden"],
+        extra_compile_args=["-std=c++17", "-fvisibility=hidden", *thread_flags],
+        extra_link_args=thread_flags,
         define_macros=macros,
         py_limited_api=limited_api,
         **link_options,

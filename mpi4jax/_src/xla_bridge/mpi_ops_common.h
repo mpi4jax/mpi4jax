@@ -10,12 +10,19 @@
 
 #include <nanobind/nanobind.h>
 #include <mpi.h>
+#include <chrono>
+#include <climits>
+#include <condition_variable>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
-#include <chrono>
+#include <mutex>
 #include <random>
 #include <string>
+#include <system_error>
+#include <thread>
 
 #ifdef MPI4JAX_RUNTIME_MPI
 #include "mpi_dlopen.h"
@@ -158,51 +165,217 @@ inline void print_debug(const char* message, const char* rid, MPI_Comm comm) {
     nb::module_::import_("sys").attr("stdout").attr("flush")();
 }
 
-// ============================================================================
-// Debug logging helper - wraps MPI calls with timing and logging
-// ============================================================================
-// This class provides RAII-style debug logging for MPI operations.
-// Usage:
-//   DebugTimer timer(PRINT_DEBUG, comm, "MPI_Allreduce", "with 100 items", "GPU");
-//   // ... do MPI call ...
-//   timer.finish(ierr);  // or let destructor handle it
+inline std::string describe_mpi_call(const char* op_name, const char* device_tag,
+                                     const char* details = "") {
+    std::string message = op_name;
+    if (device_tag[0] != '\0') {
+        message += " (";
+        message += device_tag;
+        message += ")";
+    }
+    if (details[0] != '\0') {
+        message += " ";
+        message += details;
+    }
+    return message;
+}
 
-class DebugTimer {
+// The watchdog uses metadata captured before each call and runs independently
+// of MPI and Python.
+class MpiWaitWatchdog {
 public:
-    DebugTimer(bool enabled, MPI_Comm comm, const char* op_name,
-               const std::string& details = "", const char* device_tag = "")
-        : enabled_(enabled), comm_(comm), op_name_(op_name), device_tag_(device_tag) {
-        if (enabled_) {
-            rid_ = random_id();
-            std::string msg = op_name_;
-            if (device_tag_[0] != '\0') {
-                msg += " (";
-                msg += device_tag_;
-                msg += ")";
-            }
-            if (!details.empty()) {
-                msg += " ";
-                msg += details;
-            }
-            print_debug(msg.c_str(), rid_.c_str(), comm_);
-            start_ = std::chrono::high_resolution_clock::now();
+    using Clock = std::chrono::steady_clock;
+
+    // The timer owns this entry. The watchdog mutex protects list membership.
+    struct Call {
+        const char* op_name;
+        const char* device_tag;
+        const char* details;
+        Clock::time_point deadline{};
+        int rank = 0;
+        Call* next = nullptr;
+        Call* previous = nullptr;
+        bool pending = false;
+    };
+
+    explicit MpiWaitWatchdog(double seconds)
+        : seconds_(seconds),
+          timeout_(std::chrono::ceil<Clock::duration>(std::chrono::duration<double>(seconds))) {
+#ifdef MPI4JAX_RUNTIME_MPI
+        MPI_Comm_rank(runtime_comm_world, &world_rank_);
+#else
+        MPI_Comm_rank(MPI_COMM_WORLD, &world_rank_);
+#endif
+        try {
+            worker_ = std::thread(&MpiWaitWatchdog::run, this);
+        } catch (const std::system_error& error) {
+            std::fprintf(stderr, "mpi4jax could not start the MPI wait watchdog (%s)\n", error.what());
         }
     }
 
+    bool running() const {
+        return worker_.joinable();
+    }
+
+    void start(Call& call, MPI_Comm comm) {
+        MPI_Comm_rank(comm, &call.rank);
+        std::lock_guard<std::mutex> lock(mutex_);
+        call.deadline = Clock::now() + timeout_;
+        call.pending = true;
+        call.previous = newest_;
+        if (newest_) {
+            newest_->next = &call;
+        } else {
+            oldest_ = &call;
+        }
+        newest_ = &call;
+
+        // Keep the check armed after the first call finishes. New deadlines
+        // are at or after the scheduled check.
+        if (next_check_ == Clock::time_point::max()) {
+            next_check_ = call.deadline;
+            changed_.notify_one();
+        }
+    }
+
+    void finish(Call& call) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (call.pending) {
+            remove(call);
+        }
+    }
+
+    ~MpiWaitWatchdog() {
+        if (running()) {
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                stopping_ = true;
+            }
+            changed_.notify_one();
+            worker_.join();
+        }
+    }
+
+private:
+    void remove(Call& call) {
+        if (call.previous) {
+            call.previous->next = call.next;
+        } else {
+            oldest_ = call.next;
+        }
+        if (call.next) {
+            call.next->previous = call.previous;
+        } else {
+            newest_ = call.previous;
+        }
+        call.pending = false;
+    }
+
+    void run() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        while (!stopping_) {
+            if (next_check_ == Clock::time_point::max()) {
+                changed_.wait(lock);
+                continue;
+            }
+            if (changed_.wait_until(lock, next_check_, [this] { return stopping_; })) {
+                break;
+            }
+            if (!oldest_ || Clock::now() < oldest_->deadline) {
+                next_check_ = oldest_ ? oldest_->deadline : Clock::time_point::max();
+                continue;
+            }
+
+            // The caller can destroy its timer once the lock is released.
+            const int rank = oldest_->rank;
+            const auto operation = describe_mpi_call(oldest_->op_name, oldest_->device_tag,
+                                                     oldest_->details);
+            remove(*oldest_);
+            lock.unlock();
+            std::fprintf(
+                stderr,
+                "mpi4jax warning (world rank %d, communicator rank %d) "
+                "%s is still waiting after %.6g seconds. Possible MPI deadlock. "
+                "Check communicator membership, collective order, and send/receive peers and tags. "
+                "Set MPI4JAX_DEBUG=1 to trace calls across ranks.\n",
+                world_rank_, rank, operation.c_str(), seconds_);
+            std::fflush(stderr);
+            lock.lock();
+        }
+    }
+
+    const double seconds_;
+    const Clock::duration timeout_;
+    int world_rank_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    Call* oldest_ = nullptr;
+    Call* newest_ = nullptr;
+    Clock::time_point next_check_ = Clock::time_point::max();
+    bool stopping_ = false;
+    std::thread worker_;
+};
+
+inline MpiWaitWatchdog* get_wait_watchdog() {
+    static const double seconds = [] {
+        constexpr double default_seconds = 60.0;
+        const char* value = std::getenv("MPI4JAX_WARN_AFTER");
+        if (value == nullptr || *value == '\0') {
+            return default_seconds;
+        }
+        char* end;
+        double parsed = std::strtod(value, &end);
+        if (end == value || *end != '\0' || !(parsed >= 0 && parsed <= INT_MAX)) {
+            std::fprintf(stderr, "mpi4jax ignored MPI4JAX_WARN_AFTER. Expected seconds between 0 and %d. "
+                         "Using %.0f seconds.\n", INT_MAX, default_seconds);
+            return default_seconds;
+        }
+        return parsed;
+    }();
+    if (seconds == 0) {
+        return nullptr;
+    }
+    static MpiWaitWatchdog watchdog(seconds);
+    return watchdog.running() ? &watchdog : nullptr;
+}
+
+// ============================================================================
+// Scope wait tracking and debug logging to an MPI call.
+// ============================================================================
+
+class DebugTimer {
+public:
+    DebugTimer(bool logging, MPI_Comm comm, const char* op_name,
+               const char* details = "", const char* device_tag = "")
+        : logging_(logging), comm_(comm),
+          watchdog_(get_wait_watchdog()), call_{op_name, device_tag, details} {
+        if (logging_) {
+            rid_ = random_id();
+            const auto msg = describe_mpi_call(op_name, device_tag, details);
+            print_debug(msg.c_str(), rid_.c_str(), comm_);
+            start_ = std::chrono::high_resolution_clock::now();
+        }
+        if (watchdog_) {
+            watchdog_->start(call_, comm_);
+        }
+    }
+
+    DebugTimer(const DebugTimer&) = delete;
+    DebugTimer& operator=(const DebugTimer&) = delete;
+
     void finish(int ierr = 0) {
-        if (enabled_ && !finished_) {
-            finished_ = true;
+        if (watchdog_) {
+            watchdog_->finish(call_);
+            watchdog_ = nullptr;
+        }
+        if (logging_) {
+            logging_ = false;
             auto end = std::chrono::high_resolution_clock::now();
             auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start_);
             double seconds = duration.count() / 1e6;
             char msg[256];
-            std::string op_with_tag = op_name_;
-            if (device_tag_[0] != '\0') {
-                op_with_tag += " (";
-                op_with_tag += device_tag_;
-                op_with_tag += ")";
-            }
-            snprintf(msg, sizeof(msg), "%s done with code %d (%.2es)", op_with_tag.c_str(), ierr, seconds);
+            const auto operation = describe_mpi_call(call_.op_name, call_.device_tag);
+            snprintf(msg, sizeof(msg), "%s done with code %d (%.2es)", operation.c_str(), ierr, seconds);
             print_debug(msg, rid_.c_str(), comm_);
         }
     }
@@ -212,13 +385,12 @@ public:
     }
 
 private:
-    bool enabled_;
-    bool finished_ = false;
+    bool logging_;
     MPI_Comm comm_;
-    const char* op_name_;
-    const char* device_tag_;
     std::string rid_;
     std::chrono::high_resolution_clock::time_point start_;
+    MpiWaitWatchdog* watchdog_;
+    MpiWaitWatchdog::Call call_;
 };
 
 // ============================================================================
