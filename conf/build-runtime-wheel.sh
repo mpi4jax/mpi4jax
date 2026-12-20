@@ -7,7 +7,7 @@ trap 'rm -rf "$build_dir"' EXIT
 python -m venv "$build_dir/build"
 source "$build_dir/build/bin/activate"
 # Use the oldest supported XLA FFI headers so newer JAX runtimes can load the wheel.
-python -m pip install hatchling hatch-vcs "setuptools>=82.0.1" mpi4py nanobind "jax==0.6.0" abi3audit
+python -m pip install hatchling hatch-vcs "setuptools>=82.0.1" mpi4py nanobind "jax==0.6.2" abi3audit
 if [[ "$(uname -s)" == Linux ]]; then
     python -m pip install auditwheel nvidia-cuda-nvcc-cu12 nvidia-cuda-runtime-cu12
 fi

@@ -23,7 +23,7 @@ Instead, you need to use the returned array from :func:`mpi4jax.recv`:
 
     # INSTEAD, DO THIS
     recv_arr = jnp.zeros((10, 10))
-    recv_arr, _ = mpi4jax.recv(recv_arr, comm=comm)
+    recv_arr = mpi4jax.recv(recv_arr, comm=comm)
 
 Typed random keys
 -----------------
@@ -151,3 +151,91 @@ The simplest solution is therefore to stick to *either* ``mpi4py`` *or* ``mpi4ja
         arr = comm.recv(arr_np)
 
     comm_jax.Free()
+
+
+.. _ad-matching-mpi-calls:
+
+MPI calls can hang
+------------------
+
+MPI can wait indefinitely when a rank never posts a matching operation.
+A common cause is a collective that some ranks skip or a receive whose
+sender never posts a matching message. The same can happen in the
+backward pass even when the forward pass works.
+
+In the :ref:`two-rank stencil example <two-rank-ad-example>`, a constant
+receive template makes the receive independent of the differentiated
+input. Rank 1 can compute its local derivative while rank 0 waits for a
+message that rank 1 never sends.
+
+.. code:: python
+
+    # DO NOT DO THIS
+    left = mpi4jax.recv(jnp.zeros_like(x), source=0, tag=7, comm=comm)
+
+Pass the local differentiated input as the template. The receive uses
+its shape and dtype, so rank 1 still receives rank 0's value.
+
+.. code:: python
+
+    # INSTEAD, DO THIS
+    left = mpi4jax.recv(x, source=0, tag=7, comm=comm)
+
+The same applies to the receive template on non-root ranks in
+:func:`~mpi4jax.scatter`. Run the transform on every participating rank.
+If you call a communicating pullback from ``jax.vjp`` directly, call it
+the same number of times on each rank, even on ranks with zero cotangents.
+
+See :ref:`debugging-a-hang` for how to find the call that is waiting.
+
+
+.. _ad-sum-cotangents:
+
+Sum allreduce gradients can miss contributions from other ranks
+---------------------------------------------------------------
+
+With :func:`~mpi4jax.allreduce` and ``MPI.SUM``, each rank gets the same
+total ``S``. If all ranks compute the same objective, such as ``S**2``,
+the default backward pass gives the derivative of one copy. Each rank
+already has the same output derivative ``2 * S``.
+
+If rank 0 contributes ``S`` and rank 1 contributes ``2 * S`` to an
+objective, the derivative of their sum is 3 with respect to either
+rank's input. Set ``sum_cotangents=True`` to add both contributions in the
+backward pass.
+
+.. code:: python
+
+    from mpi4py import MPI
+    import jax
+    import mpi4jax
+
+    comm = MPI.COMM_WORLD
+    rank = comm.Get_rank()
+    assert comm.Get_size() == 2
+
+    def local_term(x, sum_cotangents=False):
+        total = mpi4jax.allreduce(x, MPI.SUM, comm=comm, sum_cotangents=sum_cotangents)
+        return (rank + 1) * total
+
+    x = float(rank + 1)
+    # DO NOT DO THIS for the sum of rank-local terms
+    local = jax.grad(local_term)(x)
+    # INSTEAD, DO THIS
+    combined = jax.grad(local_term)(x, sum_cotangents=True)
+    print(f"rank {rank}: default={local}, summed={combined}")
+
+Save this as ``allreduce_grad.py`` and run it with two ranks.
+
+.. code-block:: console
+
+    $ mpirun -n 2 python allreduce_grad.py
+    rank 0: default=1.0, summed=3.0
+    rank 1: default=2.0, summed=3.0
+
+This option applies to ``allreduce`` with ``MPI.SUM``. With
+:func:`~mpi4jax.reduce`, the reduced result is on the root and its
+derivative is propagated to every input automatically. If you use an
+allreduce that already sums cotangents, such as ``allreduce`` with
+``MPI.MAX``, divide a replicated objective by the communicator size to
+count it once.

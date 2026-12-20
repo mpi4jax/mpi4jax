@@ -23,6 +23,12 @@ allreduce
 
 .. autofunction:: mpi4jax.allreduce
 
+See :ref:`ad-sum-cotangents` for an example of when to set
+``sum_cotangents=True``.
+
+For ``MPI.MIN`` and ``MPI.MAX`` in ``allreduce``, ``reduce``, and ``scan``,
+the derivative splits evenly among inputs tied at the extremum.
+
 alltoall
 ++++++++
 
@@ -32,6 +38,9 @@ barrier
 +++++++
 
 .. autofunction:: mpi4jax.barrier
+
+A barrier in the forward pass adds no barrier to the pullback. Call
+``barrier`` explicitly if ranks need to rendezvous after the pullback.
 
 bcast
 +++++
