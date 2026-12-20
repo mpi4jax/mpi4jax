@@ -23,6 +23,9 @@ allreduce
 
 .. autofunction:: mpi4jax.allreduce
 
+See :ref:`ad-sum-cotangents` for an example of when to set
+``sum_cotangents=True``.
+
 For ``MPI.MIN`` and ``MPI.MAX`` in ``allreduce``, ``reduce``, and ``scan``,
 the derivative splits evenly among inputs tied at the extremum.
 
@@ -78,11 +81,3 @@ sendrecv
 ++++++++
 
 .. autofunction:: mpi4jax.sendrecv
-
-
-Checkpointing
--------------
-
-Checkpointing can save memory when a differentiated simulation does
-substantial local work between MPI exchanges. Wrap local compute kernels
-in ``jax.checkpoint`` and keep MPI calls outside the checkpointed functions.

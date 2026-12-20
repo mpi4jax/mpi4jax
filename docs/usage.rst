@@ -92,9 +92,22 @@ Executing this shows that each process has received the data from the other proc
 
 For operations like this, the correct order of the :func:`~mpi4jax.send` / :func:`~mpi4jax.recv` calls is critical to prevent the program from deadlocking (e.g. when both processes wait for data at the same time).
 
-For a missing neighbor, such as at the edge of a grid, use ``MPI.PROC_NULL``.
-A receive from ``MPI.PROC_NULL`` with :func:`~mpi4jax.recv` or
-:func:`~mpi4jax.sendrecv` returns zeros in the shape and dtype of the receive template.
+At the edge of a grid, ``MPI.PROC_NULL`` lets the boundary rank call the
+same exchange with a missing neighbor. For example, in the two-rank
+setup above, this sends a value one step to the right.
+
+.. code:: python
+
+    left = rank - 1 if rank > 0 else MPI.PROC_NULL
+    right = rank + 1 if rank < size - 1 else MPI.PROC_NULL
+    x = jnp.array(float(rank + 1))
+    from_left = mpi4jax.sendrecv(x, x, source=left, dest=right, comm=comm)
+
+Rank 1 receives rank 0's value, ``1.0``. Rank 0 receives ``0.0``
+because a receive from ``MPI.PROC_NULL`` returns zeros shaped like the
+receive template. A send to ``MPI.PROC_NULL`` has no effect. If you
+handle the boundary separately, you can skip the missing send or
+receive as long as every real message has a matching call.
 
 
 .. _two-rank-ad-example:
@@ -102,8 +115,10 @@ A receive from ``MPI.PROC_NULL`` with :func:`~mpi4jax.recv` or
 Automatic differentiation
 -------------------------
 
-A loss on one rank can depend on an input held by another rank. In this
-example, rank 0 sends a value to rank 1, which uses it to compute its loss.
+In a simulation split across ranks, a local stencil can depend on a
+neighbor's boundary data. You can use JAX to differentiate through the
+exchange. In this two-cell example, rank 1 computes the difference
+across the interface using the value sent by rank 0.
 
 .. code-block:: python
 
@@ -116,36 +131,66 @@ example, rank 0 sends a value to rank 1, which uses it to compute its loss.
     rank = comm.Get_rank()
     assert comm.Get_size() == 2
 
-    def loss(x):
+    def interface_difference(x):
         if rank == 0:
             mpi4jax.send(x, dest=1, tag=7, comm=comm)
             return jnp.zeros_like(x)
-        return 2 * mpi4jax.recv(x, source=0, tag=7, comm=comm)
+        left = mpi4jax.recv(x, source=0, tag=7, comm=comm)
+        return x - left
 
-    x = jnp.array(1.0)
-    gradient = jax.jit(jax.grad(loss))(x)
-    print(f"rank {rank}: {gradient}")
+    x = jnp.array(float(rank + 1))
+    value, derivative = jax.jit(jax.value_and_grad(interface_difference))(x)
+    print(f"rank {rank}: difference={value}, derivative={derivative}")
 
-Save this as ``send_grad.py`` and run it with two ranks.
+Save this as ``stencil_grad.py`` and run it with two ranks.
 
 .. code-block:: console
 
-    $ mpirun -n 2 python send_grad.py
-    rank 0: 2.0
-    rank 1: 0.0
+    $ mpirun -n 2 python stencil_grad.py
+    rank 0: difference=0.0, derivative=-1.0
+    rank 1: difference=1.0, derivative=1.0
 
-Rank 0 supplies the input to rank 1's loss, so the backward pass sends
-the cotangent from rank 1 to rank 0. Both ranks must run ``grad`` for the
-exchange to complete.
+Rank 1 computes ``2 - 1 = 1``. Increasing the right cell value by one
+increases the difference by one. Increasing the left cell value by one
+decreases it by one. Rank 0 gets its ``-1`` from rank 1 in the backward
+pass, even though its own forward result is zero. Both ranks run the
+JAX transform so this exchange can complete. The use of ``x`` as the
+receive template is important. See :ref:`ad-matching-mpi-calls`.
 
-Differentiated receives need a fixed source and tag, as in ``source=0, tag=7``
-above. With ``sendrecv``, an omitted receive tag matches tag 0 under AD
-when ``sendtag=0``. For nonzero send tags, set ``recvtag`` to the tag used by
-the peer.
+Specify the source and tag of each differentiated receive so the
+backward pass can route the derivative back to the sender. During
+differentiation, :func:`~mpi4jax.recv` and :func:`~mpi4jax.sendrecv` raise
+``NotImplementedError`` for wildcard sources or tags on real receives.
+With ``sendrecv``, omitting both tags uses tag 0 under AD. For exchanges
+with nonzero tags, set ``recvtag`` explicitly to the peer's ``sendtag``.
 
-``allreduce``, ``reduce``, and ``scan`` support AD for ``MPI.SUM``,
-``MPI.PROD``, ``MPI.MIN``, and ``MPI.MAX``. The nonlinear rules gather
-inputs on every rank, so their memory use grows with communicator size.
+Differentiating reductions
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-See :ref:`ad-matching-mpi-calls` and :ref:`ad-sum-cotangents` for two
-pitfalls to watch for when differentiating MPI code.
+:func:`~mpi4jax.allreduce`, :func:`~mpi4jax.reduce`, and
+:func:`~mpi4jax.scan` support differentiation with ``MPI.SUM``,
+``MPI.PROD``, ``MPI.MIN``, and ``MPI.MAX``. The product and extrema
+rules gather inputs on every rank, so their memory use grows with
+communicator size. If your objective uses the result of a sum allreduce,
+see :ref:`ad-sum-cotangents` for how the backward pass combines derivatives.
+
+Checkpointing local computation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+If a differentiated simulation uses too much memory, apply
+:func:`jax.checkpoint` to a compute kernel between exchanges. JAX can
+then recompute the local intermediates in the backward pass. Keep the
+MPI exchange outside the checkpointed function because JAX's
+checkpointing does not support mpi4jax's communication effects.
+
+This step uses ``left`` and ``right`` from the grid exchange above.
+
+.. code:: python
+
+    @jax.checkpoint
+    def local_update(state, halo):
+        return jnp.sin(state + halo) * state
+
+    def step(state):
+        halo = mpi4jax.sendrecv(state, state, source=left, dest=right, comm=comm)
+        return local_update(state, halo)

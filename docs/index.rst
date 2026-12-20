@@ -13,6 +13,7 @@
    usage
    shallow-water
    sharp-bits
+   troubleshooting
    api
    developers
    Release notes <https://github.com/mpi4jax/mpi4jax/releases>
