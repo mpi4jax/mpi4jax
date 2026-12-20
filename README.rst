@@ -23,6 +23,23 @@ What you can build
   solver and an animation of its output.
 
 
+Projects using mpi4jax
+----------------------
+
+* **JAX-AMG** can use mpi4jax to gather rank-local vectors for differentiable
+  sparse linear solves across GPUs.
+  `Vector gather <https://github.com/jx-wang-s-group/JAX-AMG/blob/main/jaxamg/mpi_utils.py>`__.
+* **JERALD** uses mpi4jax to sum training losses across ranks for models that
+  generate maps of dark matter, stellar mass, and neutral hydrogen.
+  `Training loss reduction <https://github.com/maurorigo/JERALD/blob/main/model.py>`__.
+* **Veros** uses mpi4jax to exchange halo cells between subdomains in its JAX
+  ocean model.
+  `Halo exchange <https://github.com/team-ocean/veros/blob/main/veros/distributed.py>`__.
+* **JAX_QMC** uses mpi4jax reductions to combine results across ranks in
+  variational Monte Carlo calculations of light nuclei.
+  `Monte Carlo reductions <https://github.com/Nuclear-Physics-with-Machine-Learning/JAX_QMC_Public/blob/main/jax_qmc/utils/mpi.py>`__.
+
+
 Installation
 ------------
 
