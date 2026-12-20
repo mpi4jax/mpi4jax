@@ -62,6 +62,9 @@ def recv(
 
         Unlike mpi4py's recv, this returns a *new* array with the received data.
 
+    If the message is shorter than the output array, entries after the
+    received data have unspecified values.
+
     Arguments:
         x: Array or scalar input with the correct shape and dtype. This can contain
            arbitrary data and will not be overwritten.

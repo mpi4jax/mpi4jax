@@ -63,6 +63,9 @@ def sendrecv(
 ):
     """Send and receive in one MPI operation.
 
+    If the incoming message is shorter than the output array, entries after
+    the received data have unspecified values.
+
     Arguments:
         sendbuf: Array or scalar to send.
         recvbuf: Array or scalar that specifies the receive shape and dtype.

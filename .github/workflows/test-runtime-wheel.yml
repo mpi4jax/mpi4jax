@@ -1,12 +1,7 @@
 name: Runtime MPI wheel
 
 on:
-  pull_request:
   workflow_call:
-
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read

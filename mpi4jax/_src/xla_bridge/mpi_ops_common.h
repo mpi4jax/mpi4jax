@@ -81,6 +81,18 @@ inline int abort_on_error(int ierr, MPI_Comm comm, const char* mpi_op) {
     return MPI_Abort(comm, ierr);
 }
 
+inline size_t received_byte_count(
+    const MPI_Status* status, MPI_Datatype dtype, int dtype_size, MPI_Comm comm
+) {
+    int count = MPI_UNDEFINED;
+    int ierr = MPI_Get_count(status, dtype, &count);
+    if (ierr == MPI_SUCCESS && count == MPI_UNDEFINED) {
+        ierr = MPI_ERR_COUNT;
+    }
+    abort_on_error(ierr, comm, "Get_count");
+    return count > 0 ? static_cast<size_t>(count) * dtype_size : 0;
+}
+
 // Checked malloc for copy-to-host mode (used by CUDA and XPU backends)
 inline void* checked_malloc(size_t count, MPI_Comm comm) {
     void* mem = std::malloc(count);
