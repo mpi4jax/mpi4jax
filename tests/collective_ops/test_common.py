@@ -118,6 +118,58 @@ def test_deadlock_on_exit(tmp_path):
     assert proc.returncode == 0, proc.stderr
 
 
+@pytest.mark.skipif(rank > 0, reason="Runs only on rank 0")
+def test_warn_on_long_mpi_wait(tmp_path):
+    from textwrap import dedent
+
+    test_script = dedent(
+        """
+        import os
+        import sys
+        import threading
+
+        os.environ["JAX_PLATFORMS"] = "cpu"
+        os.environ["MPI4JAX_WARN_AFTER"] = "0.1"
+
+        import jax
+        import numpy as np
+        from mpi4py import MPI
+        from mpi4jax import barrier, recv
+
+        comm = MPI.COMM_SELF
+        payload = np.array([42], dtype=np.int32)
+        value = jax.device_put(payload)
+        value.block_until_ready()
+
+        @jax.jit
+        def receive(x):
+            # The barrier finishes before its scheduled watchdog check.
+            barrier(comm=comm)
+            return recv(x, source=0, tag=17, comm=comm)
+
+        receive = receive.lower(value).compile()
+
+        def send():
+            print("Sending matching message", file=sys.stderr, flush=True)
+            comm.Send(payload, dest=0, tag=17)
+
+        sender = threading.Timer(1.0, send)
+        sender.start()
+        np.testing.assert_array_equal(receive(value), [42])
+        sender.join()
+    """
+    )
+
+    proc = run_in_subprocess(test_script, tmp_path / "long_mpi_wait.py")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stderr.count("mpi4jax warning") == 1, proc.stderr
+    assert "world rank 0, communicator rank 0" in proc.stderr
+    warning = "MPI_Recv <- 0 (tag 17, 1 items) is still waiting after 0.1 seconds"
+    assert warning in proc.stderr
+    assert proc.stderr.index(warning) < proc.stderr.index("Sending matching message")
+    assert "MPI4JAX_DEBUG=1" in proc.stderr
+
+
 def test_debug_logging(capsys):
     import re
     from mpi4jax import allreduce
