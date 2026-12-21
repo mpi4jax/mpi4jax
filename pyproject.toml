@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "mpi4jax"
 dynamic = ["version"]
 description = "Zero-copy MPI communication of JAX arrays, for turbo-charged HPC applications in Python ⚡"
-readme = "README.rst"
+readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE.md"]
@@ -48,7 +48,9 @@ include = [
     "/tests",
     "/examples",
     "/pyproject.toml",
-    "/README.rst",
+    "/README.md",
+    "/docs/_static/mpi4jax-logo.svg",
+    "/docs/_static/mpi4jax-autodiff.svg",
     "/LICENSE.md",
 ]
 

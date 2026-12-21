@@ -28,12 +28,16 @@ author = "Filippo Vicentini & Dion Häfner"
 # extensions coming with Sphinx (named 'sphinx.ext.*') or your custom
 # ones.
 extensions = [
+    "myst_parser",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
     "sphinx.ext.intersphinx",
     "sphinx.ext.napoleon",
     "sphinx_rtd_theme",
 ]
+
+myst_enable_extensions = ["alert", "attrs_inline"]
+myst_heading_anchors = 2
 
 intersphinx_mapping = {
     "jax": ("https://jax.readthedocs.io/en/latest/", None),

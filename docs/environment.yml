@@ -12,6 +12,7 @@ dependencies:
   - numpy
   - nanobind
   - sphinx
+  - myst-parser>=5.1
   - sphinx_rtd_theme
   - pip
   - pip:

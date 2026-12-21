@@ -22,6 +22,8 @@ jobs:
 
   coverage:
     uses: ./.github/workflows/covecov-coverage.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   mpi-tests:
     uses: ./.github/workflows/mpi-tests.yml

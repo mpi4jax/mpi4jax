@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="236"
+     viewBox="0 0 800 236" role="img" aria-labelledby="title description">
+  <title id="title">Forward and backward messages between two MPI processes</title>
+  <desc id="description">MPI process 0 sends 1 to process 1, which computes the loss.
+    Process 1 sends the gradient of +2 back. Process 0 subtracts half the
+    gradient from its value to get 0.</desc>
+
+  <defs>
+    <g id="process-icon" fill="none" stroke="#6b4c66" stroke-width="1.7" stroke-linecap="round">
+      <rect x="3" y="3" width="16" height="16" rx="3"/>
+      <path d="M8 0v3m6-3v3M8 19v3m6-3v3M0 8h3m-3 6h3m16-6h3m-3 6h3M8 11h6"/>
+    </g>
+  </defs>
+
+  <rect x="1" y="1" width="798" height="234" rx="16" fill="#fcf8f6" stroke="#d8c8d0"/>
+  <rect x="276" y="12" width="248" height="32" rx="8" fill="#331d31"/>
+  <g fill="#fff" stroke="#d8c8d0">
+    <rect x="20" y="54" width="244" height="102" rx="9"/>
+    <rect x="536" y="54" width="244" height="102" rx="9"/>
+    <rect x="20" y="172" width="244" height="46" rx="9"/>
+    <rect x="536" y="172" width="244" height="46" rx="9"/>
+  </g>
+
+  <use href="#process-icon" x="20" y="17"/>
+  <use href="#process-icon" x="536" y="17"/>
+
+  <g font-family="system-ui, sans-serif" fill="#331d31">
+    <g font-size="20" font-weight="700">
+      <text x="50" y="35">MPI process 0</text>
+      <text x="566" y="35">MPI process 1</text>
+    </g>
+    <g font-size="16" font-weight="600">
+      <text x="36" y="79">value = 1</text>
+      <text x="552" y="79">value = 2</text>
+    </g>
+    <g text-anchor="middle" font-size="16" font-weight="700">
+      <text x="400" y="88" fill="#a33125">Forward</text>
+      <text x="400" y="180" fill="#623b65">Backward</text>
+    </g>
+    <g text-anchor="middle" font-size="16">
+      <text x="400" y="133">Value 1</text>
+      <text x="400" y="222">Gradient +2</text>
+    </g>
+  </g>
+
+  <g font-family="ui-monospace, monospace" font-size="15" fill="#331d31">
+    <text x="400" y="33" text-anchor="middle" fill="#fff">jax.jit(jax.grad(loss))</text>
+    <text x="36" y="102">mpi4jax.send(</text>
+    <text x="51" y="121">value, dest=1, tag=0,</text>
+    <text x="51" y="140">comm=comm)</text>
+    <text x="552" y="102">mpi4jax.recv(</text>
+    <text x="567" y="121">value, source=0, tag=0,</text>
+    <text x="567" y="140">comm=comm)</text>
+    <text x="36" y="201">1 − 0.5 × 2 = 0</text>
+    <text x="552" y="201">loss = ½(2 − 1 − 3)²</text>
+  </g>
+
+  <g fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M278 105 H522 M512 97 L522 105 L512 113" stroke="#a33125"/>
+    <path d="M522 195 H278 M288 187 L278 195 L288 203" stroke="#623b65"/>
+  </g>
+</svg>
