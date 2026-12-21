@@ -69,7 +69,7 @@ cell value and observes a difference of 3 between the cells. Rank 1 computes
 the loss from that residual. Rank 0 uses the gradient of the loss to improve
 its estimate.
 
-![MPI process 0 sends its left cell value of 1 to process 1. The gradient of +2 comes back, and process 0 updates its value to 0.](docs/_static/mpi4jax-autodiff.svg)
+![MPI process 0 sends 1 to process 1. The gradient of +2 comes back, and process 0 updates its value to 0.](docs/_static/mpi4jax-autodiff.svg)
 
 ```python
 import jax
