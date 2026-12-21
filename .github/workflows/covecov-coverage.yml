@@ -36,8 +36,10 @@ jobs:
       - name: Pip install python dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install hatchling hatch-vcs "setuptools>=82.0.1" mpi4py nanobind
           pip install jax[cpu] -c mpi4jax/_src/_latest_jax_version.txt
-          pip install -e .[dev]
+          # Build against the JAX headers used by the coverage tests.
+          pip install -e .[dev] --no-build-isolation
 
       - name: Single-execution test with pytest and coverage
         run: |
