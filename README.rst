@@ -28,7 +28,9 @@ Features
 * **Differentiate through MPI.** Use JAX's forward- and reverse-mode autodiff
   through collectives and point-to-point exchanges.
 
-**Choosing a communication model?** See `When to use mpi4jax vs. JAX sharding`_.
+.. tip::
+
+   See `When to use mpi4jax vs. JAX sharding`_ to choose a communication model.
 
 
 Some projects using mpi4jax
@@ -131,38 +133,31 @@ covers how to match communication in both passes. For more operations, see the
 When to use mpi4jax vs. JAX sharding
 ------------------------------------
 
-Choose mpi4jax when your application needs MPI-level control
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+✅ **Choose mpi4jax** when you need explicit control over how ranks communicate.
 
-1. **Port an existing MPI application.** Keep its domain decomposition and
-   communicators while moving compute kernels and their communication into JAX.
-2. **Give different ranks different jobs.** A coordinator and its workers can
-   run separately jitted functions, a multiple-program, multiple-data (MPMD)
-   setup. You can also exchange halos between subdomains with different local
-   shapes. Select peers and tags directly and match the calls across ranks.
-3. **Use your cluster's MPI stack.** Select the MPI installation and runtime
-   options you need, for example to use CUDA- or Intel XPU-aware MPI. See the
-   `MPI installation guide <https://mpi4jax.readthedocs.io/en/latest/installation.html#selecting-the-mpi-distribution>`_.
+* Keep the domain decomposition and communicators of an existing MPI application
+  while moving its compute kernels into JAX.
+* Run different programs on different ranks (MPMD), such as a coordinator and
+  its workers, or exchange halos between subdomains with different local shapes.
+* Choose your MPI build and runtime options, including CUDA- or Intel XPU-aware
+  MPI. See the `MPI installation guide
+  <https://mpi4jax.readthedocs.io/en/latest/installation.html#selecting-the-mpi-distribution>`_.
 
-Choose JAX sharding for one program across devices
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+➡️ **Choose JAX sharding** when devices run the same program on slices of a global
+array (SPMD), such as training on batches split across GPUs or updating a regularly
+partitioned grid.
 
-Use JAX sharding when your devices run the same program on different pieces
-of a global array, for example a simulation on a regularly tiled grid or a
-training step on batches split across GPUs. This is the single-program,
-multiple-data (SPMD) model. A device mesh is a grid of devices with named axes
-that JAX uses to lay out arrays and define groups for communication. See the
-`JAX guide to distributed arrays <https://docs.jax.dev/en/latest/parallel.html>`_.
-
-JAX can insert collectives for sharded arrays. With ``jax.shard_map``, you can
-also write them explicitly, for example with ``jax.lax.psum`` for a sum across
-an axis or ``jax.lax.ppermute`` for a fixed neighbor exchange. See the
-`JAX guide to manual parallelism <https://docs.jax.dev/en/latest/201/shard-map.html>`_.
-
-On CPU, JAX supports ``JAX_CPU_COLLECTIVES_IMPLEMENTATION=mpi`` to run XLA's
-collectives over MPI in builds with MPI support. The program still uses
-the device mesh to define communication. See the
-`JAX CPU collectives setting <https://docs.jax.dev/en/latest/config_options.html#cpu-collectives-implementation>`_.
+* Use a device mesh, a grid of devices with named axes, to lay out arrays and
+  define groups for communication. See the `JAX guide to distributed arrays
+  <https://docs.jax.dev/en/latest/parallel.html>`_.
+* Let JAX insert collectives, or write them with ``jax.shard_map``. For example,
+  use ``jax.lax.psum`` for a sum or ``jax.lax.ppermute`` for a fixed neighbor
+  exchange. See the `JAX guide to manual parallelism
+  <https://docs.jax.dev/en/latest/201/shard-map.html>`_.
+* To run XLA's CPU collectives over MPI, set
+  ``JAX_CPU_COLLECTIVES_IMPLEMENTATION=mpi`` in a JAX build with MPI support.
+  The device mesh still defines which devices communicate. See the
+  `JAX CPU collectives setting <https://docs.jax.dev/en/latest/config_options.html#cpu-collectives-implementation>`_.
 
 
 Community guidelines

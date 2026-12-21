@@ -1,43 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="220"
-     viewBox="0 0 800 220" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="354"
+     viewBox="0 0 800 354" role="img" aria-labelledby="title description">
   <title id="title">Differentiating a two-rank MPI exchange</title>
-  <desc id="description">Rank 0 starts with a left cell value of 1 and sends it to
-    rank 1. Rank 1 computes the loss and sends a gradient of +2 back. Rank 0 uses
-    the gradient to update the left cell value to 0.</desc>
+  <desc id="description">Both ranks run jax.jit(jax.grad(loss)). In the forward
+    pass, rank 0 sends its left cell value of 1 to rank 1, which uses it to compute
+    the loss. In the backward pass, rank 1 sends the gradient of +2 back. Rank 0
+    uses it to update the left cell value to 0.</desc>
 
-  <rect x="1" y="1" width="798" height="218" rx="16" fill="#fcf8f6" stroke="#d8c8d0"/>
+  <rect x="1" y="1" width="798" height="352" rx="16" fill="#fcf8f6" stroke="#d8c8d0"/>
+  <rect x="20" y="16" width="760" height="44" rx="9" fill="#331d31"/>
   <g fill="#fff" stroke="#d8c8d0">
-    <rect x="22" y="26" width="212" height="168" rx="12"/>
-    <rect x="566" y="26" width="212" height="168" rx="12"/>
+    <rect x="20" y="110" width="244" height="112" rx="9"/>
+    <rect x="536" y="110" width="244" height="112" rx="9"/>
+    <rect x="20" y="238" width="244" height="95" rx="9"/>
+    <rect x="536" y="238" width="244" height="95" rx="9"/>
+  </g>
+
+  <!-- MPI rank icons. -->
+  <g fill="none" stroke="#6b4c66" stroke-width="1.7" stroke-linecap="round">
+    <g transform="translate(20 77)">
+      <rect x="3" y="3" width="16" height="16" rx="3"/>
+      <path d="M8 0v3m6-3v3M8 19v3m6-3v3M0 8h3m-3 6h3m16-6h3m-3 6h3"/>
+      <path d="M8 11h6"/>
+    </g>
+    <g transform="translate(536 77)">
+      <rect x="3" y="3" width="16" height="16" rx="3"/>
+      <path d="M8 0v3m6-3v3M8 19v3m6-3v3M0 8h3m-3 6h3m16-6h3m-3 6h3"/>
+      <path d="M8 11h6"/>
+    </g>
   </g>
 
   <g font-family="system-ui, sans-serif" fill="#331d31">
-    <g font-size="24" font-weight="700">
-      <text x="42" y="64">Rank 0</text>
-      <text x="586" y="64">Rank 1</text>
+    <text x="38" y="44" font-size="16" font-weight="600" fill="#f7eaf1">Both ranks run</text>
+    <g font-size="20" font-weight="700">
+      <text x="52" y="95">Rank 0</text>
+      <text x="568" y="95">Rank 1</text>
     </g>
-    <g font-size="17">
-      <text x="42" y="99">Left cell starts at 1</text>
-      <text x="586" y="99">Right cell value is 2</text>
-      <text x="586" y="125">Observed difference 3</text>
+    <text x="400" y="94" text-anchor="middle" font-size="15" fill="#6b4c66">MPI messages</text>
+    <g font-size="16" font-weight="600">
+      <text x="36" y="136">Left cell starts at 1</text>
+      <text x="552" y="136">Right cell value is 2</text>
+      <text x="36" y="264">Update the left cell</text>
+      <text x="552" y="264">Differentiate the loss</text>
     </g>
-    <g font-size="17" font-weight="600">
-      <text x="42" y="165">Updates left cell to 0</text>
-      <text x="586" y="165">Computes the loss</text>
+    <g font-size="15">
+      <text x="36" y="315">New left cell value is 0</text>
+      <text x="552" y="291">The loss depends on the</text>
+      <text x="552" y="315">left cell sent by rank 0.</text>
     </g>
-
-    <g text-anchor="middle" font-size="18" font-weight="600">
-      <text x="400" y="57" fill="#a33125">Forward pass</text>
-      <text x="400" y="136" fill="#623b65">Backward pass</text>
+    <g text-anchor="middle" font-size="16" font-weight="700">
+      <text x="400" y="146" fill="#a33125">Forward pass</text>
+      <text x="400" y="273" fill="#623b65">Backward pass</text>
     </g>
     <g text-anchor="middle" font-size="16">
-      <text x="400" y="100">Send left cell value 1</text>
-      <text x="400" y="179">Return gradient +2</text>
+      <text x="400" y="194">Left cell value 1</text>
+      <text x="400" y="321">Gradient +2</text>
     </g>
   </g>
 
+  <g font-family="ui-monospace, monospace" font-size="15" fill="#331d31">
+    <text x="168" y="44" fill="#fff">jax.jit(jax.grad(loss))(value)</text>
+    <text x="36" y="159">mpi4jax.send(</text>
+    <text x="51" y="179">value, dest=1, tag=0,</text>
+    <text x="51" y="199">comm=comm)</text>
+    <text x="552" y="159">left = mpi4jax.recv(</text>
+    <text x="567" y="179">value, source=0, tag=0,</text>
+    <text x="567" y="199">comm=comm)</text>
+    <text x="36" y="291">value - 0.5 * gradient</text>
+  </g>
+
   <g fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M247 73 H553 M543 65 L553 73 L543 81" stroke="#a33125"/>
-    <path d="M553 152 H247 M257 144 L247 152 L257 160" stroke="#623b65"/>
+    <path d="M278 168 H522 M512 160 L522 168 L512 176" stroke="#a33125"/>
+    <path d="M522 295 H278 M288 287 L278 295 L288 303" stroke="#623b65"/>
   </g>
 </svg>
