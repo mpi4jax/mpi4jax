@@ -1,9 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="236"
      viewBox="0 0 800 236" role="img" aria-labelledby="title description">
-  <title id="title">Forward and backward messages across two MPI ranks</title>
+  <title id="title">Forward and backward messages between two MPI processes</title>
   <desc id="description">Rank 0 sends the left cell value of 1 to rank 1, which
     computes the loss. Rank 1 sends the gradient of +2 back. Rank 0 subtracts
     half the gradient from its value to get 0.</desc>
+
+  <defs>
+    <g id="process-icon" fill="none" stroke="#6b4c66" stroke-width="1.7" stroke-linecap="round">
+      <rect x="3" y="3" width="16" height="16" rx="3"/>
+      <path d="M8 0v3m6-3v3M8 19v3m6-3v3M0 8h3m-3 6h3m16-6h3m-3 6h3M8 11h6"/>
+    </g>
+  </defs>
 
   <rect x="1" y="1" width="798" height="234" rx="16" fill="#fcf8f6" stroke="#d8c8d0"/>
   <rect x="276" y="12" width="248" height="32" rx="8" fill="#331d31"/>
@@ -14,10 +21,13 @@
     <rect x="536" y="172" width="244" height="46" rx="9"/>
   </g>
 
+  <use href="#process-icon" x="20" y="17"/>
+  <use href="#process-icon" x="536" y="17"/>
+
   <g font-family="system-ui, sans-serif" fill="#331d31">
     <g font-size="20" font-weight="700">
-      <text x="20" y="35">Rank 0</text>
-      <text x="536" y="35">Rank 1</text>
+      <text x="50" y="35">MPI process 0</text>
+      <text x="566" y="35">MPI process 1</text>
     </g>
     <g font-size="16" font-weight="600">
       <text x="36" y="79">Left cell = 1</text>

@@ -56,19 +56,20 @@ source build. With a compatible MPI library, mpi4jax can pass device buffers
 directly. See the [installation guide](https://mpi4jax.readthedocs.io/en/latest/installation.html)
 for choosing an MPI library, building from source, and configuring accelerators.
 
-## Example: infer a boundary value across two MPI ranks
+## Example: infer a boundary value across two MPI processes
 
 To calibrate a distributed simulation, you may need to adjust a parameter on
-one rank using a measurement on another. The goal is to shrink the residual,
-the difference between the prediction and the observation. The gradient tells
-you how to adjust the parameter.
+one MPI process using a measurement on another. MPI assigns each process a
+number within its communicator, called its **rank**. The goal is to shrink the
+residual, the difference between the prediction and the observation. The
+gradient tells you how to adjust the parameter.
 
 Here, rank 0 owns the unknown value of the left cell. Rank 1 holds the right
 cell value and observes a difference of 3 between the cells. Rank 1 computes
 the loss from that residual. Rank 0 uses the gradient of the loss to improve
 its estimate.
 
-![Rank 0 sends its left cell value of 1 to rank 1. Rank 1 sends back a gradient of +2, which rank 0 uses to update the left cell value to 0.](docs/_static/mpi4jax-autodiff.svg)
+![MPI process 0 sends its left cell value of 1 to process 1. The gradient of +2 comes back, and process 0 updates its value to 0.](docs/_static/mpi4jax-autodiff.svg)
 
 ```python
 import jax
