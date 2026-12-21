@@ -28,9 +28,9 @@ Features
 * **Differentiate through MPI.** Use JAX's forward- and reverse-mode autodiff
   through collectives and point-to-point exchanges.
 
-.. tip::
+   .. tip::
 
-   See `When to use mpi4jax vs. JAX sharding`_ to choose a communication model.
+      See `When to use mpi4jax vs. JAX sharding`_ to choose a communication model.
 
 
 Some projects using mpi4jax
