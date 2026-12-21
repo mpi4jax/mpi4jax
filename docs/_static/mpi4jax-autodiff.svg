@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="220"
+     viewBox="0 0 800 220" role="img" aria-labelledby="title description">
+  <title id="title">Differentiating a two-rank MPI exchange</title>
+  <desc id="description">Rank 0 starts with a left cell value of 1 and sends it to
+    rank 1. Rank 1 computes the loss and sends a gradient of +2 back. Rank 0 uses
+    the gradient to update the left cell value to 0.</desc>
+
+  <rect x="1" y="1" width="798" height="218" rx="16" fill="#fcf8f6" stroke="#d8c8d0"/>
+  <g fill="#fff" stroke="#d8c8d0">
+    <rect x="22" y="26" width="212" height="168" rx="12"/>
+    <rect x="566" y="26" width="212" height="168" rx="12"/>
+  </g>
+
+  <g font-family="system-ui, sans-serif" fill="#331d31">
+    <g font-size="24" font-weight="700">
+      <text x="42" y="64">Rank 0</text>
+      <text x="586" y="64">Rank 1</text>
+    </g>
+    <g font-size="17">
+      <text x="42" y="99">Left cell starts at 1</text>
+      <text x="586" y="99">Right cell value is 2</text>
+      <text x="586" y="125">Observed difference 3</text>
+    </g>
+    <g font-size="17" font-weight="600">
+      <text x="42" y="165">Updates left cell to 0</text>
+      <text x="586" y="165">Computes the loss</text>
+    </g>
+
+    <g text-anchor="middle" font-size="18" font-weight="600">
+      <text x="400" y="57" fill="#a33125">Forward pass</text>
+      <text x="400" y="136" fill="#623b65">Backward pass</text>
+    </g>
+    <g text-anchor="middle" font-size="16">
+      <text x="400" y="100">Send left cell value 1</text>
+      <text x="400" y="179">Return gradient +2</text>
+    </g>
+  </g>
+
+  <g fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M247 73 H553 M543 65 L553 73 L543 81" stroke="#a33125"/>
+    <path d="M553 152 H247 M257 144 L247 152 L257 160" stroke="#623b65"/>
+  </g>
+</svg>

@@ -2,6 +2,11 @@
    :alt: mpi4jax logo
    :width: 320px
 
+.. |mpi-gradient-diagram| image:: _static/mpi4jax-autodiff.svg
+   :alt: Rank 0 sends its left cell value of 1 to rank 1. Rank 1 sends back a
+         gradient of +2, which rank 0 uses to update the left cell value to 0.
+   :width: 720px
+
 .. include:: ../README.rst
    :start-after: .. readme-content
 

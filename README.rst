@@ -2,6 +2,11 @@
    :alt: mpi4jax logo
    :width: 320px
 
+.. |mpi-gradient-diagram| image:: docs/_static/mpi4jax-autodiff.svg
+   :alt: Rank 0 sends its left cell value of 1 to rank 1. Rank 1 sends back a
+         gradient of +2, which rank 0 uses to update the left cell value to 0.
+   :width: 720px
+
 .. readme-content
 
 |JOSS paper| |PyPI Version| |Conda Version| |Tests| |codecov| |Documentation Status|
@@ -14,18 +19,20 @@ through MPI calls.
 Features
 --------
 
-* **Differentiate through MPI.** Use JAX's forward- and reverse-mode autodiff
-  through collectives and point-to-point exchanges.
-* **Communicate inside ``jax.jit``.** Send and receive JAX arrays, exchange
-  halos, and run collectives on MPI communicators. See the
+* **Communicate from compiled code.** Use MPI sends, receives, halo exchanges,
+  and collectives inside ``jax.jit``. See the
   `shallow-water demo <https://mpi4jax.readthedocs.io/en/latest/shallow-water.html>`_
-  for a distributed solver and an animation of its output.
+  for a simple example of a distributed solver.
 * **Use accelerator-aware MPI.** With a compatible MPI library and build,
   pass CUDA or Intel XPU buffers directly to MPI.
+* **Differentiate through MPI.** Use JAX's forward- and reverse-mode autodiff
+  through collectives and point-to-point exchanges.
+
+**Choosing a communication model?** See `When to use mpi4jax vs. JAX sharding`_.
 
 
-Projects using mpi4jax
-----------------------
+Some projects using mpi4jax
+---------------------------
 
 * **JAX-AMG** can use mpi4jax to gather rank-local vectors for differentiable
   sparse linear solves across GPUs.
@@ -51,23 +58,27 @@ Installation
 For conda, use ``conda install -c conda-forge mpi4jax``. Run MPI jobs with the
 launcher from the same MPI installation that ``mpi4py`` loads.
 
-The Linux x86-64 wheel includes CUDA support. With CUDA-aware MPI, mpi4jax can
-pass GPU buffers directly to MPI. See the `installation guide
+The Linux x86-64 wheel includes CUDA support. Intel XPU support requires a
+source build. With a compatible MPI library, mpi4jax can pass device buffers
+directly. See the `installation guide
 <https://mpi4jax.readthedocs.io/en/latest/installation.html>`_ for choosing an
 MPI library, building from source, and configuring accelerators.
 
 
-Example: infer a boundary value from a measured difference
-----------------------------------------------------------
+Example: infer a boundary value across two MPI ranks
+----------------------------------------------------
 
 To calibrate a distributed simulation, you may need to adjust a parameter on
-one rank using a measurement on another. The gradient tells you how changing
-that parameter affects the mismatch with the measurement.
+one rank using a measurement on another. The goal is to shrink the residual,
+the difference between the prediction and the observation. The gradient tells
+you how to adjust the parameter.
 
 Here, rank 0 owns the unknown value of the left cell. Rank 1 holds the right
-cell value and an observed difference of 3 between the cells. Rank 1 compares
-its predicted difference with the observation. Rank 0 uses the gradient of
-that mismatch to improve its estimate.
+cell value and observes a difference of 3 between the cells. Rank 1 computes
+the loss from that residual. Rank 0 uses the gradient of the loss to improve
+its estimate.
+
+|mpi-gradient-diagram|
 
 .. code:: python
 
@@ -117,33 +128,40 @@ covers how to match communication in both passes. For more operations, see the
 `API reference <https://mpi4jax.readthedocs.io/en/latest/api.html>`_.
 
 
-mpi4jax vs. built-in JAX communication
---------------------------------------
+When to use mpi4jax vs. JAX sharding
+------------------------------------
 
 Choose mpi4jax when your application needs MPI-level control
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* **Port an existing MPI application.** Keep its domain decomposition and
-  communicators while moving compute kernels and their communication into JAX.
-* **Give different ranks different jobs.** Run different jitted functions on a
-  coordinator and its workers, or exchange halos between subdomains with
-  different local shapes. Select peers and tags directly and match the calls
-  across the ranks involved.
-* **Use your cluster's MPI stack.** Select the MPI installation and runtime
-  options you need, for example to use CUDA- or Intel XPU-aware MPI. See the
-  `MPI installation guide <https://mpi4jax.readthedocs.io/en/latest/installation.html#selecting-the-mpi-distribution>`_.
+1. **Port an existing MPI application.** Keep its domain decomposition and
+   communicators while moving compute kernels and their communication into JAX.
+2. **Give different ranks different jobs.** A coordinator and its workers can
+   run separately jitted functions, a multiple-program, multiple-data (MPMD)
+   setup. You can also exchange halos between subdomains with different local
+   shapes. Select peers and tags directly and match the calls across ranks.
+3. **Use your cluster's MPI stack.** Select the MPI installation and runtime
+   options you need, for example to use CUDA- or Intel XPU-aware MPI. See the
+   `MPI installation guide <https://mpi4jax.readthedocs.io/en/latest/installation.html#selecting-the-mpi-distribution>`_.
 
-Choose built-in JAX communication when the work fits a device mesh
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Choose JAX sharding for one program across devices
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use JAX sharding when your devices run the same program on different pieces
+of a global array, for example a simulation on a regularly tiled grid or a
+training step on batches split across GPUs. This is the single-program,
+multiple-data (SPMD) model. A device mesh is a grid of devices with named axes
+that JAX uses to lay out arrays and define groups for communication. See the
+`JAX guide to distributed arrays <https://docs.jax.dev/en/latest/parallel.html>`_.
 
 JAX can insert collectives for sharded arrays. With ``jax.shard_map``, you can
 also write them explicitly, for example with ``jax.lax.psum`` for a sum across
 an axis or ``jax.lax.ppermute`` for a fixed neighbor exchange. See the
 `JAX guide to manual parallelism <https://docs.jax.dev/en/latest/201/shard-map.html>`_.
 
-On CPU, ``JAX_CPU_COLLECTIVES_IMPLEMENTATION=mpi`` runs XLA's collectives over
-MPI in a JAX build with MPI support. The program still uses the device mesh
-to define communication. See the
+On CPU, JAX supports ``JAX_CPU_COLLECTIVES_IMPLEMENTATION=mpi`` to run XLA's
+collectives over MPI in builds with MPI support. The program still uses
+the device mesh to define communication. See the
 `JAX CPU collectives setting <https://docs.jax.dev/en/latest/config_options.html#cpu-collectives-implementation>`_.
 
 
