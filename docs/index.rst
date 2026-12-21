@@ -1,4 +1,4 @@
-.. image:: _static/mpi4jax-logo.svg
+.. image:: _static/mpi4jax-logo.png
    :alt: mpi4jax logo
    :width: 320px
 

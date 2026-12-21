@@ -11,16 +11,17 @@ inside ``jax.jit``, with forward- and reverse-mode automatic differentiation
 through MPI calls.
 
 
-What you can build
-------------------
+Features
+--------
 
-* **Differentiable MPI solvers.** Fit model parameters or boundary conditions
-  from observations by differentiating through exchanges between ranks. The
-  two-rank example below fits a boundary value with one gradient step.
-* **Distributed simulations.** Split a grid across MPI ranks and exchange halo
-  cells inside a jitted time step. The `shallow-water demo
-  <https://mpi4jax.readthedocs.io/en/latest/shallow-water.html>`_ shows a full
-  solver and an animation of its output.
+* **Differentiate through MPI.** Use JAX's forward- and reverse-mode autodiff
+  through collectives and point-to-point exchanges.
+* **Communicate inside ``jax.jit``.** Send and receive JAX arrays, exchange
+  halos, and run collectives on MPI communicators. See the
+  `shallow-water demo <https://mpi4jax.readthedocs.io/en/latest/shallow-water.html>`_
+  for a distributed solver and an animation of its output.
+* **Use accelerator-aware MPI.** With a compatible MPI library and build,
+  pass CUDA or Intel XPU buffers directly to MPI.
 
 
 Projects using mpi4jax
@@ -28,16 +29,16 @@ Projects using mpi4jax
 
 * **JAX-AMG** can use mpi4jax to gather rank-local vectors for differentiable
   sparse linear solves across GPUs.
-  `Vector gather <https://github.com/jx-wang-s-group/JAX-AMG/blob/main/jaxamg/mpi_utils.py>`__.
+  `Vector gather <https://github.com/jx-wang-s-group/JAX-AMG/blob/92940185b8005c4bc815cbdee01f3b32eca381d1/jaxamg/mpi_utils.py#L19-L46>`__.
 * **JERALD** uses mpi4jax to sum training losses across ranks for models that
   generate maps of dark matter, stellar mass, and neutral hydrogen.
-  `Training loss reduction <https://github.com/maurorigo/JERALD/blob/main/model.py>`__.
+  `Training loss reduction <https://github.com/maurorigo/JERALD/blob/96ca2f07c276686f3ecb0111e0abf4b3c457cc95/model.py#L398-L400>`__.
 * **Veros** uses mpi4jax to exchange halo cells between subdomains in its JAX
   ocean model.
-  `Halo exchange <https://github.com/team-ocean/veros/blob/main/veros/distributed.py>`__.
+  `Halo exchange <https://github.com/team-ocean/veros/blob/a33176804f40dc3710ff0e727312c74b73159f78/veros/distributed.py#L297-L326>`__.
 * **JAX_QMC** uses mpi4jax reductions to combine results across ranks in
   variational Monte Carlo calculations of light nuclei.
-  `Monte Carlo reductions <https://github.com/Nuclear-Physics-with-Machine-Learning/JAX_QMC_Public/blob/main/jax_qmc/utils/mpi.py>`__.
+  `Monte Carlo reductions <https://github.com/Nuclear-Physics-with-Machine-Learning/JAX_QMC_Public/blob/c04d7d0d2bd4c0b70a54e67500f7e0e46f521def/jax_qmc/utils/mpi.py#L83-L99>`__.
 
 
 Installation
@@ -56,12 +57,17 @@ pass GPU buffers directly to MPI. See the `installation guide
 MPI library, building from source, and configuring accelerators.
 
 
-Fit a boundary value across MPI ranks
--------------------------------------
+Example: infer a boundary value from a measured difference
+----------------------------------------------------------
 
-Two ranks each hold one cell value. Rank 1 measures the difference between its
-cell and rank 0's cell, then compares it with a target of 3. Rank 0 uses the
-gradient from that loss to update its own value.
+To calibrate a distributed simulation, you may need to adjust a parameter on
+one rank using a measurement on another. The gradient tells you how changing
+that parameter affects the mismatch with the measurement.
+
+Here, rank 0 owns the unknown value of the left cell. Rank 1 holds the right
+cell value and an observed difference of 3 between the cells. Rank 1 compares
+its predicted difference with the observation. Rank 0 uses the gradient of
+that mismatch to improve its estimate.
 
 .. code:: python
 
@@ -111,22 +117,34 @@ covers how to match communication in both passes. For more operations, see the
 `API reference <https://mpi4jax.readthedocs.io/en/latest/api.html>`_.
 
 
-When to use mpi4jax
--------------------
+mpi4jax vs. built-in JAX communication
+--------------------------------------
 
-* **Use mpi4jax for an MPI decomposition.** Each rank can run its own jitted
-  code on local arrays, call collectives on ``mpi4py`` subcommunicators, and
-  exchange tagged messages with specific peers. Your application matches the
-  sends and receives and orders the collectives.
-* **Use JAX collectives for a device mesh.** JAX can insert collectives for
-  sharded arrays. With ``jax.shard_map``, you can also write them explicitly,
-  such as ``jax.lax.psum`` for a sum across a mesh axis or ``jax.lax.ppermute``
-  for a fixed neighbor exchange. See the `JAX guide to manual parallelism
-  <https://docs.jax.dev/en/latest/201/shard-map.html>`_.
-* **Use XLA's MPI backend to run JAX collectives over MPI on CPU.** Set
-  ``JAX_CPU_COLLECTIVES_IMPLEMENTATION=mpi`` in a JAX build with MPI support.
-  The program still uses the device-mesh model. See the `JAX CPU collectives
-  setting <https://docs.jax.dev/en/latest/config_options.html#cpu-collectives-implementation>`_.
+Choose mpi4jax when your application needs MPI-level control
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Port an existing MPI application.** Keep its domain decomposition and
+  communicators while moving compute kernels and their communication into JAX.
+* **Give different ranks different jobs.** Run different jitted functions on a
+  coordinator and its workers, or exchange halos between subdomains with
+  different local shapes. Select peers and tags directly and match the calls
+  across the ranks involved.
+* **Use your cluster's MPI stack.** Select the MPI installation and runtime
+  options you need, for example to use CUDA- or Intel XPU-aware MPI. See the
+  `MPI installation guide <https://mpi4jax.readthedocs.io/en/latest/installation.html#selecting-the-mpi-distribution>`_.
+
+Choose built-in JAX communication when the work fits a device mesh
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+JAX can insert collectives for sharded arrays. With ``jax.shard_map``, you can
+also write them explicitly, for example with ``jax.lax.psum`` for a sum across
+an axis or ``jax.lax.ppermute`` for a fixed neighbor exchange. See the
+`JAX guide to manual parallelism <https://docs.jax.dev/en/latest/201/shard-map.html>`_.
+
+On CPU, ``JAX_CPU_COLLECTIVES_IMPLEMENTATION=mpi`` runs XLA's collectives over
+MPI in a JAX build with MPI support. The program still uses the device mesh
+to define communication. See the
+`JAX CPU collectives setting <https://docs.jax.dev/en/latest/config_options.html#cpu-collectives-implementation>`_.
 
 
 Community guidelines
